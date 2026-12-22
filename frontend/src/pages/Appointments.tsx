@@ -41,7 +41,7 @@ export function Appointments() {
                   <>
                     <button disabled={action.busy} onClick={() => void act(`/api/billing/invoices/${a.id}/pay`, { success: true })}>
                       Thanh toán {money(invoice.amount)}
-                      {invoice.discountPercent > 0 && ` (BHYT giảm ${invoice.discountPercent}%)`}
+                      {invoice.discountPercent > 0 && ` (${invoice.insuranceType ?? 'BHYT'} giảm ${invoice.discountPercent}%)`}
                     </button>
                     <button className="secondary" disabled={action.busy} onClick={() => void act(`/api/billing/invoices/${a.id}/pay`, { success: false })}>
                       Giả lập thất bại

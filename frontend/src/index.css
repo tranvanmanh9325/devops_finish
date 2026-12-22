@@ -177,3 +177,12 @@ th, td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var
   .hero { padding: 2.5rem 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.invoice-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.invoices dl { display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 1rem; margin: 0; max-width: 24rem; font-variant-numeric: tabular-nums; }
+.invoices dd { margin: 0; text-align: right; }
+.invoices .total { font-weight: 700; color: var(--primary-strong); }
+@media print {
+  .sidebar, .topbar, .no-print, .invoices > li:not(.printing) { display: none !important; }
+  .shell { display: block; }
+  .card { box-shadow: none; border: 0; }
+}

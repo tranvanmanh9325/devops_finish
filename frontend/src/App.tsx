@@ -1,4 +1,4 @@
-import { Bell, CalendarPlus, CalendarClock, ClipboardList, FileHeart, HeartPulse, LogOut, Package, Pill, ShieldCheck, Video } from 'lucide-react'
+import { Bell, CalendarPlus, CalendarClock, ClipboardList, FileHeart, Receipt, HeartPulse, LogOut, Package, Pill, ShieldCheck, Video } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAuth } from 'react-oidc-context'
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
@@ -8,12 +8,13 @@ import { useLoad } from './lib/hooks'
 import { Avatar, when } from './lib/ui'
 import { Appointments } from './pages/Appointments'
 import { Booking } from './pages/Booking'
+import { Invoices } from './pages/Invoices'
 import { Room, Schedule } from './pages/Doctor'
 import { MyRecords } from './pages/Records'
 import { Admin, Dispensing, Reception } from './pages/Staff'
 
 const MENU: Record<Role, [path: string, label: string, Icon: typeof Bell][]> = {
-  PATIENT: [['/', 'Đặt lịch khám', CalendarPlus], ['/appointments', 'Lịch của tôi', CalendarClock], ['/records', 'Hồ sơ và đơn thuốc', FileHeart]],
+  PATIENT: [['/', 'Đặt lịch khám', CalendarPlus], ['/appointments', 'Lịch của tôi', CalendarClock], ['/records', 'Hồ sơ và đơn thuốc', FileHeart], ['/invoices', 'Hóa đơn', Receipt]],
   DOCTOR: [['/schedule', 'Lịch làm việc', CalendarClock]],
   NURSE: [['/reception', 'Tiếp nhận', ClipboardList], ['/dispensing', 'Phát thuốc', Pill]],
   ADMIN: [['/admin', 'Quản trị kho', Package]],
@@ -111,6 +112,7 @@ export default function App() {
               <Route path="/" element={<Booking />} />
               <Route path="/appointments" element={<Appointments />} />
               <Route path="/records" element={<MyRecords patientId={userId} />} />
+              <Route path="/invoices" element={<Invoices />} />
             </>
           )}
           {!has('PATIENT') && menu.length > 0 && <Route path="/" element={<Navigate to={menu[0][0]} replace />} />}

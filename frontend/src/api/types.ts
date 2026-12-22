@@ -13,7 +13,15 @@ export type Appointment = {
   status: 'PENDING_PAYMENT' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED'
   expiresAt: string
 }
-export type Invoice = { appointmentId: string; amount: number; discountPercent: number; status: string }
+export type Invoice = {
+  appointmentId: string
+  fee: number
+  amount: number
+  discountPercent: number
+  insuranceType: 'BHYT' | 'BHTN' | null
+  status: string
+  createdAt: string
+}
 export type Notification = { id: number; message: string; createdAt: string }
 export type Profile = { patientId: string; fullName: string; dateOfBirth: string | null; phone: string | null; history: string | null }
 export type Chart = {
@@ -25,7 +33,7 @@ export type Prescription = {
   id: string
   appointmentId: string
   patientId: string
-  status: 'ISSUED' | 'DISPENSED'
+  status: 'DRAFT' | 'ISSUED' | 'DISPENSED'
   createdAt: string
   items: { drugId: string; name: string; unit: string; quantity: number; dosage: string }[]
 }
