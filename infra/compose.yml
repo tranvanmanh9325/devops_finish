@@ -284,11 +284,75 @@ services:
     networks: [edge]
     mem_limit: 64m
 
+  # Monitoring: docker compose --profile monitoring up -d
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--storage.tsdb.retention.size=1GB"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks: [private-medical-net, monitoring]
+    mem_limit: 256m
+
+  node-exporter:
+    profiles: [monitoring]
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro
+    networks: [private-medical-net]
+    mem_limit: 64m
+
+  loki:
+    profiles: [monitoring]
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    volumes:
+      - loki-data:/loki
+    networks: [monitoring]
+    mem_limit: 256m
+
+  # Reads container logs. The Docker socket gives full control of Docker, even mounted read-only.
+  alloy:
+    profiles: [monitoring]
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"]
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [monitoring]
+    mem_limit: 192m
+
+  # Loopback only: reach it through an SSH tunnel.
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [monitoring]
+    mem_limit: 320m
+
 networks:
+  monitoring:
   edge:
   private-medical-net:
     internal: true
 
 volumes:
+  prometheus-data:
+  loki-data:
   postgres-data:
   rabbitmq-data:
