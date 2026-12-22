@@ -1,4 +1,4 @@
-package vn.telehealth.emr.security;
+package vn.telehealth.common.test;
 
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
@@ -19,9 +19,9 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 /** Signs real tokens with a throwaway key; the production validator still runs. */
 @TestConfiguration
-class TestTokens {
+public class TestTokens {
 
-    static final String ISSUER = "http://localhost/auth/realms/telehealth";
+    public static final String ISSUER = "http://localhost/auth/realms/telehealth";
     private static final RSAKey KEY = generate();
 
     private static RSAKey generate() {
@@ -32,7 +32,7 @@ class TestTokens {
         }
     }
 
-    static String token(Consumer<JwtClaimsSet.Builder> customizer) {
+    public static String token(Consumer<JwtClaimsSet.Builder> customizer) {
         var now = Instant.now();
         var claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
@@ -44,6 +44,13 @@ class TestTokens {
         customizer.accept(claims);
         var encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(KEY)));
         return encoder.encode(JwtEncoderParameters.from(claims.build())).getTokenValue();
+    }
+
+    /** A token for one user with one role, the shape Keycloak issues. */
+    public static String as(String userId, String role) {
+        return "Bearer " + token(c -> c.subject(userId)
+                .claim("preferred_username", userId)
+                .claim("realm_access", java.util.Map.of("roles", java.util.List.of(role))));
     }
 
     @Bean

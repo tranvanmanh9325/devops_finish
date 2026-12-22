@@ -1,0 +1,10 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: appointment-service
+  config:
+    import: classpath:telehealth-defaults.yml
+app:
+  hold: 15m
+  sweep-delay: 5s

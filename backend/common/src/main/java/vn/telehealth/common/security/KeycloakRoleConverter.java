@@ -1,4 +1,4 @@
-package vn.telehealth.emr.security;
+package vn.telehealth.common.security;
 
 import java.util.Collection;
 import java.util.List;

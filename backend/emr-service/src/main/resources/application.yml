@@ -3,12 +3,5 @@ server:
 spring:
   application:
     name: emr-service
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health
-app:
-  jwt:
-    issuer-uri: ${JWT_ISSUER_URI:http://localhost/auth/realms/telehealth}
-    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost/auth/realms/telehealth/protocol/openid-connect/certs}
+  config:
+    import: classpath:telehealth-defaults.yml
