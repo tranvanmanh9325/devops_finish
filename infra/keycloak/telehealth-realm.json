@@ -1,0 +1,121 @@
+{
+  "realm": "telehealth",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "PATIENT"
+      },
+      {
+        "name": "DOCTOR"
+      },
+      {
+        "name": "NURSE"
+      },
+      {
+        "name": "ADMIN"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "telehealth-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "${PUBLIC_URL}/*"
+      ],
+      "webOrigins": [
+        "${PUBLIC_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${PUBLIC_URL}/*"
+      }
+    },
+    {
+      "clientId": "smoke-test",
+      "enabled": "${SMOKE_CLIENT_ENABLED}",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "username": "patient1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "patient1@example.test",
+      "firstName": "Patient",
+      "lastName": "Demo",
+      "realmRoles": [
+        "PATIENT"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "doctor1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "doctor1@example.test",
+      "firstName": "Doctor",
+      "lastName": "Demo",
+      "realmRoles": [
+        "DOCTOR"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "nurse1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "nurse1@example.test",
+      "firstName": "Nurse",
+      "lastName": "Demo",
+      "realmRoles": [
+        "NURSE"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin1@example.test",
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "realmRoles": [
+        "ADMIN"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}
