@@ -10,6 +10,8 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    env:
+      MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -17,8 +19,29 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+      # Shared runners get HTTP 429 from repo.maven.apache.org, so use Google's mirror of it.
+      - name: Point Maven at the mirror
+        run: |
+          mkdir -p ~/.m2
+          echo "<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>central</mirrorOf><url>$MVNW_REPOURL</url></mirror></mirrors></settings>" > ~/.m2/settings.xml
       - run: ./mvnw -B test
         working-directory: backend
+
+  signaling:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: signaling
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: signaling/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
 
   frontend:
     runs-on: ubuntu-latest
@@ -60,7 +83,7 @@ jobs:
 
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, smoke]
+    needs: [backend, signaling, frontend, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,7 +96,7 @@ jobs:
           - { name: appointment-service, context: backend }
           - { name: billing-service, context: backend }
           - { name: pharmacy-service, context: backend }
-          - { name: signaling-service, context: backend }
+          - { name: signaling-service, context: signaling }
           - { name: web, context: frontend }
     steps:
       - uses: actions/checkout@v7

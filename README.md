@@ -2,7 +2,7 @@
 
 Hệ thống khám bệnh trực tuyến (đồ án DevOps, đề tài 3).
 
-React → Nginx → API Gateway → 4 service Spring Boot; signaling qua WebSocket; Keycloak, PostgreSQL,
+React → Nginx → API Gateway → 4 service Spring Boot; signaling qua WebSocket (Node.js, thư mục `signaling/`); Keycloak, PostgreSQL,
 Redis, RabbitMQ, Coturn. Thiết kế: `docs/superpowers/specs/`.
 
 ## Chạy trên máy

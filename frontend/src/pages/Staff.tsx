@@ -66,7 +66,7 @@ export function Admin() {
             <li key={d.id}>
               <div><strong>{d.name}</strong> · còn {d.stock} {d.unit}</div>
               <Form submit="Cập nhật" onSubmit={(v) => save(`/api/pharmacy/drugs/${d.id}/stock`, 'PUT', { add: Number(v.add) })}>
-                <Field label={`Nhập thêm ${d.name} (số âm để trừ)`} name="add" type="number" required />
+                <Field label="Nhập thêm (số âm để trừ)" name="add" type="number" required />
               </Form>
             </li>
           ))}

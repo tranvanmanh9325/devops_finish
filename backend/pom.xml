@@ -23,7 +23,7 @@
     <module>appointment-service</module>
     <module>billing-service</module>
     <module>pharmacy-service</module>
-    <module>signaling-service</module>
+    
     <module>gateway</module>
   </modules>
   <dependencyManagement>

@@ -122,6 +122,7 @@ services:
       SEED_USERS_ENABLED: ${SEED_USERS_ENABLED:-false}
     volumes:
       - ./keycloak/telehealth-realm.json:/opt/keycloak/data/import/telehealth-realm.json:ro
+      - ./keycloak/themes/telehealth:/opt/keycloak/themes/telehealth:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -226,7 +227,7 @@ services:
     mem_limit: 384m
 
   signaling-service:
-    build: { context: ../backend, args: { MODULE: signaling-service } }
+    build: { context: ../signaling }
     restart: unless-stopped
     environment:
       <<: *jwt
@@ -235,13 +236,15 @@ services:
       TURN_SECRET: ${TURN_SECRET:?}
       TURN_URLS: ${TURN_URLS:-turn:localhost:3478?transport=udp,turn:localhost:3478?transport=tcp}
     healthcheck:
-      <<: *java-health
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
     depends_on:
       keycloak: { condition: service_healthy }
       appointment-service: { condition: service_healthy }
     networks: [edge, private-medical-net]
-    mem_limit: 320m
+    mem_limit: 128m
 
   gateway:
     build: { context: ../backend, args: { MODULE: gateway } }

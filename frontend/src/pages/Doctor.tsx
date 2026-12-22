@@ -1,8 +1,9 @@
+import { CalendarCheck, CalendarDays, Clock, Video } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import type { Appointment, Chart, Drug, Profile, Slot } from '../api/types'
 import { useAction, useLoad } from '../lib/hooks'
-import { Badge, Card, Empty, Field, Form, Messages, when } from '../lib/ui'
+import { Badge, Card, DateBlock, Empty, Field, Form, Messages, Stat, time, when } from '../lib/ui'
 import { VideoCall } from '../video/VideoCall'
 import { ChartView } from './Records'
 
@@ -18,18 +19,33 @@ export function Schedule({ userId }: { userId: string }) {
   const profile = useAction()
   const slot = useAction()
 
+  const today = new Date().toDateString()
+  const count = (keep: (a: Appointment) => boolean) => appointments.data?.filter(keep).length ?? '–'
+
   return (
     <>
+      <div className="stats">
+        <Stat icon={<CalendarDays size={22} />} label="Lịch hẹn hôm nay" value={count((a) => new Date(a.startAt).toDateString() === today)} />
+        <Stat icon={<CalendarCheck size={22} />} label="Đã xác nhận, chờ khám" value={count((a) => a.status === 'CONFIRMED')} />
+        <Stat icon={<Clock size={22} />} label="Ca còn trống" value={free.data?.length ?? '–'} />
+      </div>
+      <div className="columns">
       <Card title="Lịch hẹn">
         <Messages error={change.error ?? appointments.error} />
         <Empty when={appointments.data?.length === 0}>Chưa có lịch hẹn.</Empty>
         <ul className="rows">
           {appointments.data?.map((a) => (
             <li key={a.id}>
-              <div><strong>{a.patientName}</strong> · {when(a.startAt)} <Badge status={a.status} /></div>
+              <div className="visit">
+                <DateBlock iso={a.startAt} />
+                <div>
+                  <strong>{a.patientName}</strong>
+                  <p className="meta"><span><Clock aria-hidden size={14} /> {time(a.startAt)}</span><Badge status={a.status} /></p>
+                </div>
+              </div>
               <div className="actions">
                 {(a.status === 'CONFIRMED' || a.status === 'COMPLETED') && (
-                  <Link className="button" to={`/room/${a.id}`}>Mở phòng khám</Link>
+                  <Link className="button" to={`/room/${a.id}`}><Video aria-hidden size={18} />Mở phòng khám</Link>
                 )}
                 {(a.status === 'CONFIRMED' || a.status === 'PENDING_PAYMENT') && (
                   <button className="danger" disabled={change.busy} onClick={() => {
@@ -43,6 +59,7 @@ export function Schedule({ userId }: { userId: string }) {
           ))}
         </ul>
       </Card>
+      <div>
       <Card title="Thông tin hành nghề">
         <Messages error={profile.error} done={profile.done} />
         <Form keep submit="Lưu" busy={profile.busy} onSubmit={(v) => profile.run('/api/appointments/doctors/me', 'PUT', v, 'Đã lưu')}>
@@ -66,6 +83,8 @@ export function Schedule({ userId }: { userId: string }) {
           ))}
         </ul>
       </Card>
+      </div>
+      </div>
     </>
   )
 }
