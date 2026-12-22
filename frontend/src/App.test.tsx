@@ -48,4 +48,12 @@ describe('App', () => {
     await waitFor(() => expect(auth.current.signinRedirect).toHaveBeenCalled())
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
+
+  it('gives someone with two roles both menus', async () => {
+    auth.current = signedIn()
+    serve({ 'GET /api/emr/me': [200, { subject: 'u1', username: 'an', roles: ['PATIENT', 'DOCTOR'] }] })
+    renderAt(<App />)
+    expect(await screen.findByRole('link', { name: 'Đặt lịch khám' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Lịch làm việc' })).toBeInTheDocument()
+  })
 })

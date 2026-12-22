@@ -3,6 +3,9 @@ import type { Appointment, Invoice } from '../api/types'
 import { useAction, useLoad } from '../lib/hooks'
 import { Badge, Card, Empty, Messages, money, when } from '../lib/ui'
 
+/** From ten minutes before the visit a patient can no longer cancel for a refund. */
+const roomOpen = (startAt: string) => Date.now() > new Date(startAt).getTime() - 10 * 60_000
+
 export function Appointments() {
   const appointments = useLoad<Appointment[]>('/api/appointments/mine', 3000)
   const invoices = useLoad<Invoice[]>('/api/billing/invoices/mine', 3000)
@@ -41,7 +44,7 @@ export function Appointments() {
                   </>
                 )}
                 {a.status === 'CONFIRMED' && <Link className="button" to={`/room/${a.id}`}>Vào phòng khám</Link>}
-                {(a.status === 'PENDING_PAYMENT' || a.status === 'CONFIRMED') && (
+                {(a.status === 'PENDING_PAYMENT' || (a.status === 'CONFIRMED' && !roomOpen(a.startAt))) && (
                   <button className="danger" disabled={action.busy} onClick={() => void act(`/api/appointments/${a.id}/cancel`)}>Hủy lịch</button>
                 )}
               </div>

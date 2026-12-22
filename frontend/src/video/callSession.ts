@@ -35,7 +35,12 @@ export function startCall(options: Options) {
     options.tracks.forEach(({ track, stream }) => next.addTrack(track, stream))
     next.onicecandidate = (e) => e.candidate && send('ice', e.candidate)
     next.ontrack = (e) => onRemote(e.streams[0])
-    next.onconnectionstatechange = () => next.connectionState === 'connected' && onState('connected')
+    next.onconnectionstatechange = () => {
+      if (next !== peer) return
+      if (next.connectionState === 'connected') onState('connected')
+      // The route is gone (network change): offer the reconnect button.
+      if (next.connectionState === 'failed') onState('closed')
+    }
     peer = next
     return next
   }
@@ -86,17 +91,26 @@ export function startCall(options: Options) {
     }
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: options.token, appointmentId: options.appointmentId }))
+  // Proxies drop idle sockets; a visit can be long and silent on this channel.
+  let heartbeat: ReturnType<typeof setInterval> | undefined
+  socket.onopen = () => {
+    socket.send(JSON.stringify({ type: 'auth', token: options.token, appointmentId: options.appointmentId }))
+    heartbeat = setInterval(() => socket.send(JSON.stringify({ type: 'ping' })), 25_000)
+  }
   // One message at a time: an offer must be applied before the candidates that follow it.
   socket.onmessage = (event) => {
     queue = queue.then(() => handle(JSON.parse(event.data as string))).catch(() => onState('closed'))
   }
-  socket.onclose = () => onState('closed')
+  socket.onclose = () => {
+    clearInterval(heartbeat)
+    onState('closed')
+  }
 
   return {
     settled: () => queue,
     stop: () => {
       socket.onclose = null
+      clearInterval(heartbeat)
       socket.close()
       peer?.close()
     },

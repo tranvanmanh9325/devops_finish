@@ -46,7 +46,7 @@ export function Dispensing() {
 }
 
 export function Admin() {
-  const drugs = useLoad<Drug[]>('/api/pharmacy/drugs')
+  const drugs = useLoad<Drug[]>('/api/pharmacy/drugs', 10000)
   const doctors = useLoad<Doctor[]>('/api/appointments/doctors')
   const log = useLoad<LogEntry[]>('/api/emr/audit')
   const action = useAction()
@@ -65,8 +65,8 @@ export function Admin() {
           {drugs.data?.map((d) => (
             <li key={d.id}>
               <div><strong>{d.name}</strong> · còn {d.stock} {d.unit}</div>
-              <Form submit="Cập nhật" onSubmit={(v) => save(`/api/pharmacy/drugs/${d.id}/stock`, 'PUT', { stock: Number(v.stock) })}>
-                <Field label={`Tồn kho ${d.name}`} name="stock" type="number" min={0} required />
+              <Form submit="Cập nhật" onSubmit={(v) => save(`/api/pharmacy/drugs/${d.id}/stock`, 'PUT', { add: Number(v.add) })}>
+                <Field label={`Nhập thêm ${d.name} (số âm để trừ)`} name="add" type="number" required />
               </Form>
             </li>
           ))}

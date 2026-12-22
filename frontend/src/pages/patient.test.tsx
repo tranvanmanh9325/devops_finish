@@ -35,4 +35,13 @@ describe('patient pages', () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/billing/invoices/a1/pay',
       expect.objectContaining({ method: 'POST', body: '{"success":true}' })))
   })
+
+  it('offers no self-service cancel once the room is open', async () => {
+    const soon = new Date(Date.now() + 5 * 60_000).toISOString()
+    serve({ 'GET /api/appointments/mine': [200, [{ id: 'a2', doctorName: 'BS Lan', startAt: soon,
+      status: 'CONFIRMED', expiresAt: soon, patientId: 'p1', doctorId: 'd1' }]] })
+    renderAt(<Appointments />)
+    expect(await screen.findByRole('link', { name: 'Vào phòng khám' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hủy lịch' })).not.toBeInTheDocument()
+  })
 })

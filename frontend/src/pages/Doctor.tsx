@@ -1,28 +1,44 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import type { Appointment, Chart, Drug, Profile } from '../api/types'
+import type { Appointment, Chart, Drug, Profile, Slot } from '../api/types'
 import { useAction, useLoad } from '../lib/hooks'
 import { Badge, Card, Empty, Field, Form, Messages, when } from '../lib/ui'
 import { VideoCall } from '../video/VideoCall'
 import { ChartView } from './Records'
 
-export function Schedule() {
-  const appointments = useLoad<Appointment[]>('/api/appointments/mine', 5000)
+export function Schedule({ userId }: { userId: string }) {
+  const appointments = useLoad<Appointment[]>('/api/appointments/schedule', 5000)
+  const free = useLoad<Slot[]>(`/api/appointments/slots?doctorId=${userId}`, 10000)
+  const change = useAction()
+  const act = async (path: string, method: string) => {
+    await change.run(path, method)
+    appointments.reload()
+    free.reload()
+  }
   const profile = useAction()
   const slot = useAction()
 
   return (
     <>
       <Card title="Lịch hẹn">
-        <Messages error={appointments.error} />
+        <Messages error={change.error ?? appointments.error} />
         <Empty when={appointments.data?.length === 0}>Chưa có lịch hẹn.</Empty>
         <ul className="rows">
           {appointments.data?.map((a) => (
             <li key={a.id}>
               <div><strong>{a.patientName}</strong> · {when(a.startAt)} <Badge status={a.status} /></div>
-              {(a.status === 'CONFIRMED' || a.status === 'COMPLETED') && (
-                <Link className="button" to={`/room/${a.id}`}>Mở phòng khám</Link>
-              )}
+              <div className="actions">
+                {(a.status === 'CONFIRMED' || a.status === 'COMPLETED') && (
+                  <Link className="button" to={`/room/${a.id}`}>Mở phòng khám</Link>
+                )}
+                {(a.status === 'CONFIRMED' || a.status === 'PENDING_PAYMENT') && (
+                  <button className="danger" disabled={change.busy} onClick={() => {
+                    if (window.confirm(`Hủy lịch của ${a.patientName}? Tiền đã trả sẽ được hoàn.`)) {
+                      void act(`/api/appointments/${a.id}/cancel`, 'POST')
+                    }
+                  }}>Hủy lịch</button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -41,6 +57,14 @@ export function Schedule() {
           <Field label="Bắt đầu" name="startAt" type="datetime-local" required />
           <Field label="Số phút" name="minutes" type="number" min={5} max={240} defaultValue={20} required />
         </Form>
+        <ul className="rows">
+          {free.data?.map((s) => (
+            <li key={s.id}>
+              <div>Ca trống {when(s.startAt)}</div>
+              <button className="secondary" disabled={change.busy} onClick={() => void act(`/api/appointments/slots/${s.id}`, 'DELETE')}>Đóng ca</button>
+            </li>
+          ))}
+        </ul>
       </Card>
     </>
   )
@@ -52,8 +76,8 @@ export function Room({ userId }: { userId: string }) {
   const [search] = useSearchParams()
   const appointment = useLoad<Appointment>(`/api/appointments/${id}`, 5000)
   const a = appointment.data
-  if (appointment.error) return <Messages error={appointment.error} />
-  if (!a) return <p>Đang tải…</p>
+  // Only a first load that fails replaces the page; later failures leave the call running.
+  if (!a) return appointment.error ? <Messages error={appointment.error} /> : <p>Đang tải…</p>
   const isDoctor = a.doctorId === userId
 
   return (

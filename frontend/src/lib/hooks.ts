@@ -17,7 +17,8 @@ export function useLoad<T>(path: string | null, everyMs?: number) {
     let stale = false
     api<T>(token, path).then(
       (data) => !stale && setState({ path, data }),
-      (e: Error) => !stale && setState({ path, error: e.message }),
+      // A failed poll keeps what was already shown: a blip must not unmount a form or a call.
+      (e: Error) => !stale && setState((old) => ({ path, data: old?.path === path ? old.data : undefined, error: e.message })),
     )
     return () => {
       stale = true

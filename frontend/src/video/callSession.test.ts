@@ -52,4 +52,24 @@ describe('call session', () => {
     expect(sent.at(-1)).toEqual({ type: 'answer', payload: { type: 'answer', sdp: 'a' } })
     expect(peers.at(-1)!.candidates).toEqual([{ candidate: 'early' }])
   })
+
+  it('keeps the signaling socket alive and reports a dead media path', async () => {
+    vi.useFakeTimers()
+    const states: string[] = []
+    const sent: string[] = []
+    const socket = { send: (d: string) => sent.push(d), close: vi.fn() } as unknown as Socket
+    const peer = fakePeer() as unknown as Peer & { connectionState: string }
+    const call = startCall({ socket, makePeer: () => peer, token: 't', appointmentId: 'a', tracks: [],
+      relayOnly: false, onRemote: vi.fn(), onState: (s) => states.push(s) })
+    socket.onopen!(new Event('open'))
+    vi.advanceTimersByTime(25_000)
+    expect(sent).toContain('{"type":"ping"}')
+    socket.onmessage!({ data: JSON.stringify({ type: 'peer-joined' }) } as MessageEvent)
+    await call.settled()
+    peer.connectionState = 'failed'
+    peer.onconnectionstatechange!(new Event('x'))
+    expect(states.at(-1)).toBe('closed')
+    call.stop()
+    vi.useRealTimers()
+  })
 })
