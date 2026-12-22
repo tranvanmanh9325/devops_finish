@@ -72,7 +72,7 @@ export function Schedule({ userId }: { userId: string }) {
         <Form submit="Thêm ca" busy={slot.busy} onSubmit={(v) => slot.run('/api/appointments/slots', 'POST',
           { startAt: new Date(v.startAt).toISOString(), minutes: Number(v.minutes) }, 'Đã thêm ca')}>
           <Field label="Bắt đầu" name="startAt" type="datetime-local" required />
-          <Field label="Số phút" name="minutes" type="number" min={5} max={240} defaultValue={20} required />
+          <Field label="Số phút" name="minutes" type="number" min={5} max={240} defaultValue={15} required />
         </Form>
         <ul className="rows">
           {free.data?.map((s) => (

@@ -4,6 +4,8 @@ import static vn.telehealth.common.messaging.DomainEvent.*;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,21 +43,29 @@ class Bookings {
             from appointment a join slot s on s.id = a.slot_id join doctor d on d.id = s.doctor_id
             """;
 
+    private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm 'ngày' dd/MM");
+
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final StringRedisTemplate redis;
     private final Outbox outbox;
     private final Inbox inbox;
     private final Duration hold;
+    private final Duration remindBefore;
+    private final ScheduleCache cache;
 
     Bookings(JdbcClient jdbc, TransactionTemplate tx, StringRedisTemplate redis, Outbox outbox, Inbox inbox,
-            @Value("${app.hold}") Duration hold) {
+            @Value("${app.hold}") Duration hold, @Value("${app.remind-before}") Duration remindBefore,
+            ScheduleCache cache) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.redis = redis;
         this.outbox = outbox;
         this.inbox = inbox;
         this.hold = hold;
+        this.remindBefore = remindBefore;
+        this.cache = cache;
     }
 
     Optional<View> find(UUID id) {
@@ -105,6 +115,7 @@ class Bookings {
                                 from slot s where s.id = ?""")
                         .params(id, patientId, patientName, hold.toMillis() / 1000.0, slotId)
                         .update();
+                cache.changed(doctor.id());
                 outbox.add(HELD, new DomainEvent(id, patientId, doctor.id(), doctor.fee()));
                 return find(id).orElseThrow();
             });
@@ -167,6 +178,23 @@ class Bookings {
                 }));
     }
 
+    /** One reminder each to patient and doctor, shortly before a confirmed visit. */
+    @Scheduled(fixedDelayString = "${app.sweep-delay}")
+    void remind() {
+        tx.executeWithoutResult(status -> jdbc.sql("""
+                        update appointment a set reminded_at = now() from slot s
+                        where s.id = a.slot_id and a.status = 'CONFIRMED' and a.reminded_at is null
+                        and s.start_at > now() and s.start_at <= now() + make_interval(secs => ?)
+                        returning a.id""")
+                .param(remindBefore.toMillis() / 1000.0).query(UUID.class).list()
+                .forEach(id -> {
+                    var view = find(id).orElseThrow();
+                    var at = CLOCK.format(view.startAt().atZoneSameInstant(VIETNAM));
+                    notify(view.patientId(), "Nhắc lịch: bạn có lịch khám với " + view.doctorName() + " lúc " + at);
+                    notify(view.doctorId(), "Nhắc lịch: bạn khám cho " + view.patientName() + " lúc " + at);
+                }));
+    }
+
     @RabbitListener(queues = "appointment.q")
     void onPayment(Message message) {
         inbox.accept(message, (type, event) -> {
@@ -209,6 +237,7 @@ class Bookings {
         var view = find(id).orElseThrow();
         outbox.add(RELEASED, event(view));
         unlock("slot:" + view.slotId());
+        cache.changed(view.doctorId());
         return view;
     }
 
