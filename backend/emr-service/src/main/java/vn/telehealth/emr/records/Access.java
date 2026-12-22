@@ -15,7 +15,7 @@ import vn.telehealth.common.security.Users;
 @Component
 class Access {
 
-    record Relation(UUID appointmentId, String doctorId, String patientId) {}
+    record Relation(UUID appointmentId, String doctorId, String patientId, boolean active) {}
 
     private final JdbcClient jdbc;
     private final HttpServletRequest request;
@@ -31,12 +31,12 @@ class Access {
 
     boolean isTreating(Jwt jwt, String patientId) {
         return Users.hasRole(jwt, "DOCTOR")
-                && jdbc.sql("select exists(select 1 from care_relation where doctor_id = ? and patient_id = ?)")
+                && jdbc.sql("select exists(select 1 from care_relation where doctor_id = ? and patient_id = ? and active)")
                         .params(jwt.getSubject(), patientId).query(Boolean.class).single();
     }
 
     Relation relation(UUID appointmentId) {
-        return jdbc.sql("select * from care_relation where appointment_id = ?").param(appointmentId)
+        return jdbc.sql("select * from care_relation where appointment_id = ? and active").param(appointmentId)
                 .query(Relation.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lịch chưa được xác nhận"));
     }

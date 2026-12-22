@@ -18,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import vn.telehealth.common.messaging.DomainEvent;
 import vn.telehealth.common.messaging.Inbox;
 import vn.telehealth.common.security.Users;
 
@@ -138,12 +139,21 @@ class RecordsController {
     }
 
     @RabbitListener(queues = "emr.q")
-    void onConfirmed(Message message) {
-        inbox.accept(message, (type, event) -> jdbc.sql("""
-                        insert into care_relation(appointment_id, doctor_id, patient_id) values (?, ?, ?)
-                        on conflict (appointment_id) do nothing""")
-                .params(event.appointmentId(), event.doctorId(), event.patientId())
-                .update());
+    void onAppointment(Message message) {
+        inbox.accept(message, (type, event) -> {
+            var released = switch (type) {
+                case DomainEvent.CONFIRMED -> false;
+                case DomainEvent.RELEASED -> true;
+                default -> throw new IllegalArgumentException("Unexpected event " + type);
+            };
+            // Release wins whatever the order: a late confirmation never reactivates.
+            jdbc.sql("""
+                            insert into care_relation(appointment_id, doctor_id, patient_id, active)
+                            values (?, ?, ?, ?)
+                            on conflict (appointment_id) do update set active = care_relation.active and excluded.active""")
+                    .params(event.appointmentId(), event.doctorId(), event.patientId(), !released)
+                    .update();
+        });
     }
 
     private static Profile view(PatientProfile p, boolean clinical) {

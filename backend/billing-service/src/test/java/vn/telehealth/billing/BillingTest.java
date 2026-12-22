@@ -34,7 +34,7 @@ class BillingTest {
         var body = "{\"appointmentId\":\"" + appointment + "\",\"patientId\":\"" + patient
                 + "\",\"doctorId\":\"d\",\"fee\":" + fee + "}";
         rabbit.send("telehealth", type, MessageBuilder.withBody(body.getBytes(StandardCharsets.UTF_8))
-                .setMessageId(UUID.randomUUID().toString()).build());
+                .setMessageId(UUID.randomUUID().toString()).setType(type).build());
     }
 
     private String status(UUID appointment) {
@@ -113,5 +113,14 @@ class BillingTest {
         pay(paid, "p-refund", true);
         event("refund.requested", paid, "p-refund", 100_000);
         awaitStatus(paid, "REFUNDED");
+    }
+
+    @Test
+    void insuranceEnteredAtReceptionAppliesToTheUnpaidInvoice() throws Exception {
+        var id = invoice("p-new", 200_000);
+        mvc.perform(put("/api/billing/insurance/p-new").header("Authorization", as("n1", "NURSE"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"cardNumber\":\"DN9\",\"percent\":50}"));
+        assertThat(jdbc.sql("select amount from invoice where appointment_id = ?").param(id)
+                .query(Long.class).single()).isEqualTo(100_000);
     }
 }

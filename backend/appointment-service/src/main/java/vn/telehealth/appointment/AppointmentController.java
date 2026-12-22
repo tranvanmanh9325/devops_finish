@@ -42,6 +42,12 @@ class AppointmentController {
         return bookings.of(jwt.getSubject());
     }
 
+    @GetMapping("/schedule")
+    @PreAuthorize("hasRole('DOCTOR')")
+    List<Bookings.View> schedule(@AuthenticationPrincipal Jwt jwt) {
+        return bookings.schedule(jwt.getSubject());
+    }
+
     @GetMapping("/today")
     @PreAuthorize("hasAnyRole('NURSE', 'ADMIN')")
     List<Bookings.View> today() {
@@ -68,7 +74,7 @@ class AppointmentController {
         if (!isParticipant(jwt, view) && !Users.hasRole(jwt, "ADMIN")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        return bookings.cancel(id);
+        return bookings.cancel(id, jwt.getSubject());
     }
 
     @PostMapping("/{id}/complete")

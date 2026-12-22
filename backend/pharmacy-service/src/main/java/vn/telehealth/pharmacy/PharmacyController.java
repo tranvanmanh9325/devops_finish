@@ -16,6 +16,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import vn.telehealth.common.messaging.DomainEvent;
 import vn.telehealth.common.messaging.Inbox;
 
 @RestController
@@ -27,7 +28,7 @@ class PharmacyController {
     record DrugRequest(@NotBlank @Size(max = 100) String name, @NotBlank @Size(max = 20) String unit,
             @Min(0) int stock) {}
 
-    record StockRequest(@Min(0) int stock) {}
+    record StockRequest(@Min(-100_000) @Max(100_000) int add) {}
 
     record ItemRequest(@NotNull UUID drugId, @Min(1) @Max(1000) int quantity,
             @NotBlank @Size(max = 200) String dosage) {}
@@ -71,10 +72,13 @@ class PharmacyController {
 
     @PutMapping("/drugs/{id}/stock")
     @PreAuthorize("hasAnyRole('NURSE', 'ADMIN')")
-    Drug stock(@PathVariable UUID id, @Valid @RequestBody StockRequest body) {
-        return jdbc.sql("update drug set stock = ? where id = ? returning *").params(body.stock(), id)
-                .query(Drug.class).optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    Drug restock(@PathVariable UUID id, @Valid @RequestBody StockRequest body) {
+        // A change, not a new total: dispensing may have happened since the page was loaded.
+        var updated = jdbc.sql("update drug set stock = stock + ? where id = ? and stock + ? >= 0 returning *")
+                .params(body.add(), id, body.add())
+                .query(Drug.class).optional();
+        return updated.orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.CONFLICT, "Không đủ tồn kho để trừ"));
     }
 
     @PostMapping("/prescriptions")
@@ -82,7 +86,7 @@ class PharmacyController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Prescription prescribe(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PrescriptionRequest body) {
-        var patient = jdbc.sql("select patient_id from care_relation where appointment_id = ? and doctor_id = ?")
+        var patient = jdbc.sql("select patient_id from care_relation where appointment_id = ? and doctor_id = ? and active")
                 .params(body.appointmentId(), jwt.getSubject()).query(String.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
         var id = UUID.randomUUID();
@@ -140,12 +144,21 @@ class PharmacyController {
     }
 
     @RabbitListener(queues = "pharmacy.q")
-    void onConfirmed(Message message) {
-        inbox.accept(message, (type, event) -> jdbc.sql("""
-                        insert into care_relation(appointment_id, doctor_id, patient_id) values (?, ?, ?)
-                        on conflict (appointment_id) do nothing""")
-                .params(event.appointmentId(), event.doctorId(), event.patientId())
-                .update());
+    void onAppointment(Message message) {
+        inbox.accept(message, (type, event) -> {
+            var released = switch (type) {
+                case DomainEvent.CONFIRMED -> false;
+                case DomainEvent.RELEASED -> true;
+                default -> throw new IllegalArgumentException("Unexpected event " + type);
+            };
+            // Release wins whatever the order: a late confirmation never reactivates.
+            jdbc.sql("""
+                            insert into care_relation(appointment_id, doctor_id, patient_id, active)
+                            values (?, ?, ?, ?)
+                            on conflict (appointment_id) do update set active = care_relation.active and excluded.active""")
+                    .params(event.appointmentId(), event.doctorId(), event.patientId(), !released)
+                    .update();
+        });
     }
 
     private Prescription load(UUID id) {

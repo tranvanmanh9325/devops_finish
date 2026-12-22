@@ -30,7 +30,7 @@ class DoctorController {
 
     record SlotRequest(String doctorId, @NotNull Instant startAt, @Min(5) @Max(240) int minutes) {}
 
-    record Slot(UUID id, String doctorId, OffsetDateTime startAt, OffsetDateTime endAt) {}
+    record Slot(UUID id, String doctorId, OffsetDateTime startAt, OffsetDateTime endAt, boolean closed) {}
 
     private final JdbcClient jdbc;
 
@@ -68,7 +68,7 @@ class DoctorController {
     List<Slot> free(@RequestParam String doctorId) {
         return jdbc.sql("""
                         select s.* from slot s where s.doctor_id = ? and s.start_at > now()
-                        and not exists (select 1 from appointment a where a.slot_id = s.id
+                        and not s.closed and not exists (select 1 from appointment a where a.slot_id = s.id
                             and a.status in ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED'))
                         order by s.start_at""")
                 .param(doctorId).query(Slot.class).list();
@@ -98,5 +98,25 @@ class DoctorController {
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Trùng ca đã có");
         }
+    }
+
+    /** Withdraws a slot nobody holds, for example one typed with the wrong date. */
+    @DeleteMapping("/slots/{id}")
+    @PreAuthorize("hasAnyRole('DOCTOR', 'ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void withdraw(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        var doctorId = jdbc.sql("select doctor_id from slot where id = ? for update").param(id)
+                .query(String.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!doctorId.equals(jwt.getSubject()) && !Users.hasRole(jwt, "ADMIN")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        var held = jdbc.sql("""
+                        select count(*) from appointment
+                        where slot_id = ? and status in ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED')""")
+                .param(id).query(Long.class).single();
+        if (held > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ca đã có người đặt, hãy hủy lịch");
+        jdbc.sql("update slot set closed = true where id = ?").param(id).update();
     }
 }

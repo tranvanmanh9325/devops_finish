@@ -19,6 +19,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import vn.telehealth.common.messaging.DomainEvent;
@@ -67,11 +69,21 @@ class Bookings {
     }
 
     List<View> today() {
+        // Unpaid holds are listed too, so insurance can be entered before the patient pays.
         return jdbc.sql(SELECT + """
-                        where a.status in ('CONFIRMED', 'COMPLETED')
+                        where a.status in ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED')
                         and s.start_at >= now() - interval '12 hours' and s.start_at < now() + interval '36 hours'
                         order by s.start_at""")
                 .query(View.class).list();
+    }
+
+    /** A doctor's visits from today on, soonest first. */
+    List<View> schedule(String doctorId) {
+        return jdbc.sql(SELECT + """
+                        where s.doctor_id = ? and a.status in ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED')
+                        and s.start_at >= now() - interval '12 hours'
+                        order by s.start_at limit 200""")
+                .param(doctorId).query(View.class).list();
     }
 
     View hold(UUID slotId, String patientId, String patientName) {
@@ -82,14 +94,16 @@ class Bookings {
                 var doctor = jdbc.sql("""
                                 select d.id as id, d.name as name, d.specialty as specialty, d.fee as fee
                                 from slot s join doctor d on d.id = s.doctor_id
-                                where s.id = ? and s.start_at > now()""")
+                                where s.id = ? and s.start_at > now() and not s.closed""")
                         .param(slotId).query(DoctorController.Doctor.class).optional()
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ca khám không còn"));
                 var id = UUID.randomUUID();
                 jdbc.sql("""
                                 insert into appointment(id, slot_id, patient_id, patient_name, status, expires_at)
-                                values (?, ?, ?, ?, 'PENDING_PAYMENT', now() + make_interval(secs => ?))""")
-                        .params(id, slotId, patientId, patientName, hold.toMillis() / 1000.0)
+                                select ?, s.id, ?, ?, 'PENDING_PAYMENT',
+                                       least(now() + make_interval(secs => ?), s.start_at)
+                                from slot s where s.id = ?""")
+                        .params(id, patientId, patientName, hold.toMillis() / 1000.0, slotId)
                         .update();
                 outbox.add(HELD, new DomainEvent(id, patientId, doctor.id(), doctor.fee()));
                 return find(id).orElseThrow();
@@ -102,25 +116,43 @@ class Bookings {
         }
     }
 
-    View cancel(UUID id) {
+    View cancel(UUID id, String by) {
         return tx.execute(status -> {
             var before = jdbc.sql("select status from appointment where id = ? for update")
                     .param(id).query(String.class).single();
             if (!before.equals("PENDING_PAYMENT") && !before.equals("CONFIRMED")) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Không hủy được lịch này");
             }
+            var current = find(id).orElseThrow();
+            var byPatient = by.equals(current.patientId());
+            // Once the room is open the visit may already have happened: no self-service refund.
+            if (byPatient && before.equals("CONFIRMED") && roomOpen(current)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Đã đến giờ khám, không tự hủy được");
+            }
+            // A slot the doctor or staff gave up must not go straight back on sale.
+            if (!byPatient) jdbc.sql("update slot set closed = true where id = ?").param(current.slotId()).update();
             var view = close(id, "CANCELLED");
             if (before.equals("CONFIRMED")) outbox.add(REFUND_REQUESTED, event(view));
-            notify(view.doctorId(), "Một lịch khám đã bị hủy");
+            if (!by.equals(view.doctorId())) notify(view.doctorId(), "Một lịch khám đã bị hủy");
+            if (!byPatient) {
+                notify(view.patientId(), by.equals(view.doctorId())
+                        ? "Bác sĩ đã hủy lịch khám của bạn" : "Lịch khám của bạn đã bị hủy");
+            }
             return view;
         });
     }
 
     View complete(UUID id) {
+        var view = find(id).orElseThrow();
+        if (!roomOpen(view)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Chưa đến giờ khám");
         var updated = jdbc.sql("update appointment set status = 'COMPLETED' where id = ? and status = 'CONFIRMED'")
                 .param(id).update();
         if (updated == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Lịch chưa được xác nhận");
         return find(id).orElseThrow();
+    }
+
+    private static boolean roomOpen(View view) {
+        return OffsetDateTime.now().isAfter(view.startAt().minusMinutes(10));
     }
 
     @Scheduled(fixedDelayString = "${app.sweep-delay}")
@@ -144,6 +176,9 @@ class Bookings {
             if (current == null) {
                 log.warn("Payment event for unknown appointment {}", id);
                 return;
+            }
+            if (!type.equals(PAID) && !type.equals(PAYMENT_FAILED)) {
+                throw new IllegalArgumentException("Unexpected event " + type);
             }
             if (type.equals(PAYMENT_FAILED)) {
                 if (current.equals("PENDING_PAYMENT")) {
@@ -195,7 +230,21 @@ class Bookings {
         }
     }
 
+    // After commit: a slow Redis must not keep row locks open, and a rollback keeps the lock.
     private void unlock(String key) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    delete(key);
+                }
+            });
+        } else {
+            delete(key);
+        }
+    }
+
+    private void delete(String key) {
         try {
             redis.delete(key);
         } catch (DataAccessException e) {

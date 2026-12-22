@@ -49,6 +49,7 @@ class BookingTest {
     }
 
     @Autowired MockMvc mvc;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("redis") GenericContainer<?> redisContainer;
     @Autowired ObjectMapper json;
     @Autowired RabbitTemplate rabbit;
     @Autowired JdbcClient jdbc;
@@ -94,7 +95,7 @@ class BookingTest {
     private void payment(String type, String appointment, UUID eventId) {
         var event = "{\"appointmentId\":\"" + appointment + "\",\"patientId\":\"p\",\"doctorId\":\"d\",\"fee\":1}";
         rabbit.send("telehealth", type, MessageBuilder.withBody(event.getBytes(StandardCharsets.UTF_8))
-                .setMessageId(eventId.toString()).build());
+                .setMessageId(eventId.toString()).setType(type).build());
     }
 
     private long events(String type, String appointment) {
@@ -210,5 +211,89 @@ class BookingTest {
         var overlap = send(post("/api/appointments/slots"), as("d-own", "DOCTOR"),
                 "{\"startAt\":\"" + start.plusSeconds(600) + "\",\"minutes\":20}");
         assertThat(overlap.getResponse().getStatus()).isEqualTo(409);
+    }
+
+    private String slotStartingIn(String doctor, long seconds) throws Exception {
+        send(put("/api/appointments/doctors/me"), as(doctor, "DOCTOR"), "{\"name\":\"BS\",\"specialty\":\"Noi\"}");
+        var result = send(post("/api/appointments/slots"), as(doctor, "DOCTOR"),
+                "{\"startAt\":\"" + Instant.now().plusSeconds(seconds) + "\",\"minutes\":5}");
+        return body(result).get("id").asString();
+    }
+
+    private String confirmed(String slot, String patient) throws Exception {
+        var id = booked(slot, patient);
+        payment("payment.succeeded", id, UUID.randomUUID());
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                () -> assertThat(status(id, patient)).isEqualTo("CONFIRMED"));
+        return id;
+    }
+
+    private int cancel(String id, String user, String role) throws Exception {
+        return send(post("/api/appointments/" + id + "/cancel"), as(user, role), null).getResponse().getStatus();
+    }
+
+    private String notificationsOf(String user) throws Exception {
+        return send(get("/api/appointments/notifications"), as(user, "PATIENT"), null)
+                .getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void aPatientCannotCancelOnceTheRoomIsOpen() throws Exception {
+        var id = confirmed(slotStartingIn("d-open", 300), "p-open");
+        assertThat(cancel(id, "p-open", "PATIENT")).isEqualTo(409);
+        assertThat(events("refund.requested", id)).isZero();
+        assertThat(cancel(id, "d-open", "DOCTOR")).isEqualTo(200);
+    }
+
+    @Test
+    void aVisitCannotBeCompletedLongBeforeItStarts() throws Exception {
+        var id = confirmed(slot("d-early"), "p-early");
+        assertThat(send(post("/api/appointments/" + id + "/complete"), as("d-early", "DOCTOR"), null)
+                .getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void whenTheDoctorCancelsThePatientIsToldAndTheSlotCloses() throws Exception {
+        var slot = slot("d-sick");
+        var id = confirmed(slot, "p-told");
+        assertThat(cancel(id, "d-sick", "DOCTOR")).isEqualTo(200);
+        assertThat(notificationsOf("p-told")).contains("Bác sĩ đã hủy");
+        assertThat(book(slot, "p-another").getResponse().getStatus()).isNotEqualTo(201);
+    }
+
+    @Test
+    void aDoctorCanWithdrawAFreeSlotAndSeesTheirSchedule() throws Exception {
+        var slot = slot("d-withdraw");
+        assertThat(send(delete("/api/appointments/slots/" + slot), as("d-intruder", "DOCTOR"), null)
+                .getResponse().getStatus()).isEqualTo(403);
+        assertThat(send(delete("/api/appointments/slots/" + slot), as("d-withdraw", "DOCTOR"), null)
+                .getResponse().getStatus()).isEqualTo(204);
+        assertThat(book(slot, "p-x").getResponse().getStatus()).isNotEqualTo(201);
+        var kept = confirmed(slot("d-withdraw"), "p-kept");
+        var schedule = send(get("/api/appointments/schedule"), as("d-withdraw", "DOCTOR"), null)
+                .getResponse().getContentAsString();
+        assertThat(schedule).contains(kept);
+    }
+
+    @Test
+    void aHoldNeverOutlivesTheStartOfTheVisit() throws Exception {
+        var result = book(slotStartingIn("d-soon", 2), "p-soon");
+        var view = body(result);
+        assertThat(Instant.parse(view.get("expiresAt").asString()))
+                .isBeforeOrEqualTo(Instant.parse(view.get("startAt").asString()));
+    }
+
+    @Test
+    void bookingStaysQuickWhenRedisStopsAnswering() throws Exception {
+        var slot = slot("d-outage");
+        var docker = redisContainer.getDockerClient();
+        docker.pauseContainerCmd(redisContainer.getContainerId()).exec();
+        try {
+            var started = System.nanoTime();
+            booked(slot, "p-outage");
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
+        } finally {
+            docker.unpauseContainerCmd(redisContainer.getContainerId()).exec();
+        }
     }
 }

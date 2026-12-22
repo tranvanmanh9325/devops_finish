@@ -27,7 +27,7 @@ public class Inbox {
         var event = json.readValue(new String(message.getBody(), StandardCharsets.UTF_8), DomainEvent.class);
         tx.executeWithoutResult(status -> {
             var first = jdbc.sql("insert into inbox(event_id) values (?) on conflict do nothing").param(id).update();
-            if (first == 1) handler.accept(properties.getReceivedRoutingKey(), event);
+            if (first == 1) handler.accept(properties.getType(), event);
         });
     }
 }

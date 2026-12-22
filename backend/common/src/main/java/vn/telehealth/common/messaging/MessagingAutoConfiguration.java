@@ -38,8 +38,8 @@ public class MessagingAutoConfiguration {
     private static final Map<String, List<String>> QUEUES = Map.of(
             "appointment.q", List.of(PAID, PAYMENT_FAILED),
             "billing.q", List.of(HELD, RELEASED, REFUND_REQUESTED),
-            "emr.q", List.of(CONFIRMED),
-            "pharmacy.q", List.of(CONFIRMED));
+            "emr.q", List.of(CONFIRMED, RELEASED),
+            "pharmacy.q", List.of(CONFIRMED, RELEASED));
 
     @Bean
     Declarables topology() {

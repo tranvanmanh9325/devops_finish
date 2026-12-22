@@ -28,6 +28,7 @@ public class OutboxRelay {
             var message = MessageBuilder.withBody(row.payload().getBytes(java.nio.charset.StandardCharsets.UTF_8))
                     .setContentType("application/json")
                     .setMessageId(row.id().toString())
+                    .setType(row.type())
                     .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
                     .build();
             rabbit.invoke(operations -> {

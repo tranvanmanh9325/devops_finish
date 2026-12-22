@@ -54,7 +54,7 @@ class RecordsTest {
                 + "\",\"fee\":1}";
         rabbit.send("telehealth", "appointment.confirmed",
                 MessageBuilder.withBody(body.getBytes(StandardCharsets.UTF_8))
-                        .setMessageId(UUID.randomUUID().toString()).build());
+                        .setMessageId(UUID.randomUUID().toString()).setType("appointment.confirmed").build());
         await().atMost(Duration.ofSeconds(10)).until(() -> jdbc
                 .sql("select count(*) from care_relation where appointment_id = ?").param(id)
                 .query(Long.class).single() == 1);
@@ -148,5 +148,28 @@ class RecordsTest {
         var audit = send(get("/api/emr/audit?patientId=p-log"), as("a1", "ADMIN"), null);
         assertThat(text(audit)).contains("READ_RECORDS");
         assertThat(code(send(get("/api/emr/audit"), as("d1", "DOCTOR"), null))).isEqualTo(403);
+    }
+
+    private void release(UUID appointment, String patient, String doctor) throws Exception {
+        var body = "{\"appointmentId\":\"" + appointment + "\",\"patientId\":\"" + patient + "\",\"doctorId\":\"" + doctor
+                + "\",\"fee\":1}";
+        rabbit.send("telehealth", "appointment.released",
+                MessageBuilder.withBody(body.getBytes(StandardCharsets.UTF_8))
+                        .setMessageId(UUID.randomUUID().toString()).setType("appointment.released").build());
+        await().atMost(Duration.ofSeconds(10)).until(() -> jdbc
+                .sql("select count(*) from care_relation where appointment_id = ? and not active").param(appointment)
+                .query(Long.class).single() == 1);
+    }
+
+    @Test
+    void aCancelledAppointmentNoLongerOpensTheChart() throws Exception {
+        writeRecord(confirmed("p-c", "d-first"), "d-first");
+        var cancelled = confirmed("p-c", "d-gone");
+        release(cancelled, "p-c", "d-gone");
+        assertThat(code(send(get("/api/emr/patients/p-c/records"), as("d-gone", "DOCTOR"), null))).isEqualTo(403);
+        assertThat(code(send(get("/api/emr/patients/p-c"), as("d-gone", "DOCTOR"), null))).isEqualTo(403);
+        assertThat(code(send(post("/api/emr/records"), as("d-gone", "DOCTOR"),
+                "{\"appointmentId\":\"" + cancelled + "\",\"diagnosis\":\"x\"}"))).isNotEqualTo(201);
+        assertThat(code(send(get("/api/emr/patients/p-c/records"), as("d-first", "DOCTOR"), null))).isEqualTo(200);
     }
 }

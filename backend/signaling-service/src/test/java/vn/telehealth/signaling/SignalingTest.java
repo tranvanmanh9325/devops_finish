@@ -184,4 +184,35 @@ class SignalingTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new Client("http://evil.test"))
                 .hasCauseInstanceOf(java.net.http.WebSocketHandshakeException.class);
     }
+
+    @Test
+    void answersHeartbeats() throws Exception {
+        var id = appointment("p9", "d9", "CONFIRMED", 60);
+        var patient = new Client("http://web.test").join("p9", "PATIENT", id);
+        patient.next();
+        patient.send("{\"type\":\"ping\"}");
+        assertThat(patient.next().get("type").asString()).isEqualTo("pong");
+    }
+
+    @Test
+    void peopleJoiningAtTheSameMomentAlwaysGetTurnServersFirst() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            var id = appointment("pa", "da", "CONFIRMED", 60);
+            var first = new Client("http://web.test");
+            var second = new Client("http://web.test");
+            var a = java.util.concurrent.CompletableFuture.runAsync(() -> first.join("pa", "PATIENT", id));
+            var b = java.util.concurrent.CompletableFuture.runAsync(() -> second.join("da", "DOCTOR", id));
+            a.join();
+            b.join();
+            var one = first.next();
+            var two = second.next();
+            assertThat(one.get("type").asString()).isEqualTo("joined");
+            assertThat(two.get("type").asString()).isEqualTo("joined");
+            // exactly one of the two was there first and is told to make the offer
+            var told = one.get("peerPresent").asBoolean() ? second : first;
+            assertThat(told.next().get("type").asString()).isEqualTo("peer-joined");
+            first.socket.abort();
+            second.socket.abort();
+        }
+    }
 }

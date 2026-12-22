@@ -78,6 +78,8 @@ class SignalingHandler extends TextWebSocketHandler {
             if (member == null) {
                 if (type.equals("auth")) join(session, body);
                 else close(session, CloseStatus.POLICY_VIOLATION);
+            } else if (type.equals("ping")) {
+                send(member.session(), Map.of("type", "pong"));
             } else if (RELAYED.contains(type)) {
                 peersOf(member).forEach(peer -> send(peer.session(),
                         Map.of("type", type, "payload", body.path("payload"))));
@@ -107,25 +109,33 @@ class SignalingHandler extends TextWebSocketHandler {
         }
         var session = new ConcurrentWebSocketSessionDecorator(raw, 5000, 256 * 1024);
         var member = new Member(appointmentId.toString(), userId, session);
-        var room = rooms.computeIfAbsent(member.room(), key -> new ConcurrentHashMap<>());
-        var previous = room.put(userId, member);
-        members.put(raw.getId(), member);
-        if (previous != null) close(previous.session(), CloseStatus.NORMAL); // reconnect replaces the old tab
-        var peers = peersOf(member);
-        send(session, Map.of("type", "joined", "peerPresent", !peers.isEmpty(),
-                "iceServers", turn.serversFor(userId)));
-        peers.forEach(peer -> send(peer.session(), Map.of("type", "peer-joined")));
+        // compute() holds the room while it changes and while both sides are told, so two people
+        // arriving at once see each other, and "joined" always comes before "peer-joined".
+        var iceServers = turn.serversFor(userId);
+        var replaced = new Member[1];
+        rooms.compute(member.room(), (key, existing) -> {
+            var room = existing != null ? existing : new ConcurrentHashMap<String, Member>();
+            replaced[0] = room.put(userId, member);
+            members.put(raw.getId(), member);
+            var peers = room.values().stream().filter(other -> !other.userId().equals(userId)).toList();
+            send(session, Map.of("type", "joined", "peerPresent", !peers.isEmpty(), "iceServers", iceServers));
+            peers.forEach(peer -> send(peer.session(), Map.of("type", "peer-joined")));
+            return room;
+        });
+        // A reconnect replaces the old tab.
+        if (replaced[0] != null) close(replaced[0].session(), CloseStatus.NORMAL);
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         var member = members.remove(session.getId());
         if (member == null) return;
-        var room = rooms.get(member.room());
-        if (room != null && room.remove(member.userId(), member)) {
-            peersOf(member).forEach(peer -> send(peer.session(), Map.of("type", "peer-left")));
-            rooms.computeIfPresent(member.room(), (key, value) -> value.isEmpty() ? null : value);
-        }
+        rooms.computeIfPresent(member.room(), (key, room) -> {
+            if (room.remove(member.userId(), member)) {
+                room.values().forEach(peer -> send(peer.session(), Map.of("type", "peer-left")));
+            }
+            return room.isEmpty() ? null : room;
+        });
     }
 
     private List<Member> peersOf(Member member) {

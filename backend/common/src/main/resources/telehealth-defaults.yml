@@ -14,9 +14,10 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          max-retries: 5
+          max-retries: 20
           initial-interval: 1s
           multiplier: 2
+          max-interval: 30s
 management:
   endpoints:
     web:

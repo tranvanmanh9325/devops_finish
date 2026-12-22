@@ -64,7 +64,7 @@ class PharmacyTest {
                 + doctor + "\",\"fee\":1}";
         rabbit.send("telehealth", "appointment.confirmed",
                 MessageBuilder.withBody(body.getBytes(StandardCharsets.UTF_8))
-                        .setMessageId(UUID.randomUUID().toString()).build());
+                        .setMessageId(UUID.randomUUID().toString()).setType("appointment.confirmed").build());
         await().atMost(Duration.ofSeconds(10)).until(() -> jdbc
                 .sql("select count(*) from care_relation where appointment_id = ?").param(appointment)
                 .query(Long.class).single() == 1);
@@ -123,7 +123,37 @@ class PharmacyTest {
         var other = send(get("/api/pharmacy/prescriptions/mine"), as("p-other", "PATIENT"), null);
         assertThat(other.getResponse().getContentAsString()).isEqualTo("[]");
         assertThat(code(send(get("/api/pharmacy/prescriptions"), as("p4", "PATIENT"), null))).isEqualTo(403);
-        assertThat(code(send(put("/api/pharmacy/drugs/" + drug + "/stock"), as("p4", "PATIENT"), "{\"stock\":9}")))
+        assertThat(code(send(put("/api/pharmacy/drugs/" + drug + "/stock"), as("p4", "PATIENT"), "{\"add\":9}")))
                 .isEqualTo(403);
+    }
+
+    private void release(UUID appointment, String patient, String doctor) throws Exception {
+        var body = "{\"appointmentId\":\"" + appointment + "\",\"patientId\":\"" + patient + "\",\"doctorId\":\"" + doctor
+                + "\",\"fee\":1}";
+        rabbit.send("telehealth", "appointment.released",
+                MessageBuilder.withBody(body.getBytes(StandardCharsets.UTF_8))
+                        .setMessageId(UUID.randomUUID().toString()).setType("appointment.released").build());
+        await().atMost(Duration.ofSeconds(10)).until(() -> jdbc
+                .sql("select count(*) from care_relation where appointment_id = ? and not active").param(appointment)
+                .query(Long.class).single() == 1);
+    }
+
+    @Test
+    void noPrescriptionForACancelledAppointment() throws Exception {
+        var drug = drug("Cetirizine", 5);
+        var appointment = confirmed("p5", "d5");
+        release(appointment, "p5", "d5");
+        assertThat(code(prescribe(appointment, "d5", item(drug, 1)))).isEqualTo(403);
+    }
+
+    @Test
+    void restockingAddsToWhatIsThereNow() throws Exception {
+        var drug = drug("Omeprazole", 50);
+        dispense(id(prescribe(confirmed("p6", "d6"), "d6", item(drug, 10))));
+        var path = "/api/pharmacy/drugs/" + drug + "/stock";
+        assertThat(code(send(put(path), as("a1", "ADMIN"), "{\"add\":100}"))).isEqualTo(200);
+        assertThat(stock(drug)).isEqualTo(140);
+        assertThat(code(send(put(path), as("a1", "ADMIN"), "{\"add\":-500}"))).isEqualTo(409);
+        assertThat(stock(drug)).isEqualTo(140);
     }
 }

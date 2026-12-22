@@ -69,7 +69,12 @@ class BillingController {
 
     @PutMapping("/insurance/{patientId}")
     @PreAuthorize("hasAnyRole('NURSE', 'ADMIN')")
+    @Transactional
     Insurance insure(@PathVariable String patientId, @Valid @RequestBody InsuranceRequest request) {
+        jdbc.sql("""
+                        update invoice set discount_percent = ?, amount = fee * (100 - ?) / 100
+                        where patient_id = ? and status = 'UNPAID'""")
+                .params(request.percent(), request.percent(), patientId).update();
         return jdbc.sql("""
                         insert into insurance(patient_id, card_number, percent) values (?, ?, ?)
                         on conflict (patient_id) do update
