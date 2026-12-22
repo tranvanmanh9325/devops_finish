@@ -27,11 +27,12 @@ import vn.telehealth.common.messaging.Outbox;
 class BillingController {
 
     record Invoice(UUID appointmentId, String patientId, String doctorId, long fee, int discountPercent,
-            long amount, String status, OffsetDateTime createdAt) {}
+            long amount, String status, OffsetDateTime createdAt, String insuranceType) {}
 
-    record Insurance(String patientId, String cardNumber, int percent) {}
+    record Insurance(String patientId, String cardNumber, int percent, String type) {}
 
-    record InsuranceRequest(@NotBlank @Size(max = 30) String cardNumber, @Min(0) @Max(100) int percent) {}
+    record InsuranceRequest(@NotBlank @Size(max = 30) String cardNumber, @Min(0) @Max(100) int percent,
+            @Pattern(regexp = "BHYT|BHTN") String type) {}
 
     record PayRequest(boolean success) {}
 
@@ -71,16 +72,18 @@ class BillingController {
     @PreAuthorize("hasAnyRole('NURSE', 'ADMIN')")
     @Transactional
     Insurance insure(@PathVariable String patientId, @Valid @RequestBody InsuranceRequest request) {
+        var type = request.type() == null ? "BHYT" : request.type();
         jdbc.sql("""
-                        update invoice set discount_percent = ?, amount = fee * (100 - ?) / 100
+                        update invoice set discount_percent = ?, amount = fee * (100 - ?) / 100, insurance_type = ?
                         where patient_id = ? and status = 'UNPAID'""")
-                .params(request.percent(), request.percent(), patientId).update();
+                .params(request.percent(), request.percent(), request.percent() > 0 ? type : null, patientId)
+                .update();
         return jdbc.sql("""
-                        insert into insurance(patient_id, card_number, percent) values (?, ?, ?)
+                        insert into insurance(patient_id, card_number, percent, type) values (?, ?, ?, ?)
                         on conflict (patient_id) do update
-                        set card_number = excluded.card_number, percent = excluded.percent
+                        set card_number = excluded.card_number, percent = excluded.percent, type = excluded.type
                         returning *""")
-                .params(patientId, request.cardNumber(), request.percent())
+                .params(patientId, request.cardNumber(), request.percent(), type)
                 .query(Insurance.class).single();
     }
 
@@ -102,13 +105,15 @@ class BillingController {
     }
 
     private void open(DomainEvent event) {
-        var percent = jdbc.sql("select percent from insurance where patient_id = ?")
-                .param(event.patientId()).query(Integer.class).optional().orElse(0);
+        var insurance = jdbc.sql("select * from insurance where patient_id = ?")
+                .param(event.patientId()).query(Insurance.class).optional().orElse(null);
+        var percent = insurance == null ? 0 : insurance.percent();
         jdbc.sql("""
-                        insert into invoice(appointment_id, patient_id, doctor_id, fee, discount_percent, amount, status)
-                        values (?, ?, ?, ?, ?, ?, 'UNPAID') on conflict (appointment_id) do nothing""")
+                        insert into invoice(appointment_id, patient_id, doctor_id, fee, discount_percent, amount, status,
+                            insurance_type)
+                        values (?, ?, ?, ?, ?, ?, 'UNPAID', ?) on conflict (appointment_id) do nothing""")
                 .params(event.appointmentId(), event.patientId(), event.doctorId(), event.fee(), percent,
-                        event.fee() * (100 - percent) / 100)
+                        event.fee() * (100 - percent) / 100, percent > 0 ? insurance.type() : null)
                 .update();
     }
 
