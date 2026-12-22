@@ -61,6 +61,11 @@ bash infra/restore.sh <file> --replace        # GHI ĐÈ database đang chạy
 
 `EMR_ENCRYPTION_KEYS` và `BACKUP_PASSPHRASE` phải cất riêng: mất khóa thì không đọc lại được bệnh án.
 
+## Khi có sự kiện xử lý thất bại
+
+Sự kiện thử lại hết lượt nằm trong hàng đợi `telehealth.dead` (cảnh báo `DeadLetters`). Sửa nguyên nhân rồi chạy
+`bash infra/replay-dead.sh`.
+
 ## Chưa làm
 
 HTTPS và deploy lên VPS. Khi đó Coturn cần `network_mode: host` và `external-ip`, `TURN_URLS` trỏ tên miền,
