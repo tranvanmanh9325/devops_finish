@@ -57,6 +57,18 @@ class MeEndpointTest {
     }
 
     @Test
+    void wrongAudienceIs401() throws Exception {
+        me(TestTokens.token(c -> c.audience(List.of("telehealth-web"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void missingSubjectIs401() throws Exception {
+        me(TestTokens.token(c -> c.claims(m -> m.remove("sub"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void wrongIssuerIs401() throws Exception {
         me(TestTokens.token(c -> c.issuer("http://evil.example/realms/telehealth")))
                 .andExpect(status().isUnauthorized());

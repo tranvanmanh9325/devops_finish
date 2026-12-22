@@ -1,6 +1,12 @@
 package vn.telehealth.gateway;
 
+import java.util.List;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -23,13 +29,21 @@ public class SecurityConfig {
                 .build();
     }
 
+    // Only access tokens issued for this API, for a known user.
+    @Bean
+    OAuth2TokenValidator<Jwt> jwtValidator(@Value("${app.jwt.issuer-uri}") String issuer) {
+        return new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer),
+                new JwtClaimValidator<List<String>>(JwtClaimNames.AUD, aud -> aud != null && aud.contains("telehealth-api")),
+                new JwtClaimValidator<String>(JwtClaimNames.SUB, subject -> subject != null && !subject.isBlank()));
+    }
+
     // The issuer is the address the browser sees; the keys are fetched over the internal network.
     @Bean
     ReactiveJwtDecoder jwtDecoder(
-            @Value("${app.jwt.issuer-uri}") String issuer,
-            @Value("${app.jwt.jwk-set-uri}") String jwkSetUri) {
+            @Value("${app.jwt.jwk-set-uri}") String jwkSetUri, OAuth2TokenValidator<Jwt> validator) {
         var decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+        decoder.setJwtValidator(validator);
         return decoder;
     }
 }

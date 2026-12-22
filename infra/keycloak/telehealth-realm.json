@@ -34,20 +34,51 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${PUBLIC_URL}/*"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "telehealth-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "telehealth-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     },
     {
       "clientId": "smoke-test",
       "enabled": "${SMOKE_CLIENT_ENABLED}",
       "publicClient": true,
       "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": true
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "telehealth-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "telehealth-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "admin-cli",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
     }
   ],
   "users": [
     {
       "username": "patient1",
-      "enabled": true,
+      "enabled": "${SEED_USERS_ENABLED}",
       "emailVerified": true,
       "email": "patient1@example.test",
       "firstName": "Patient",
@@ -65,7 +96,7 @@
     },
     {
       "username": "doctor1",
-      "enabled": true,
+      "enabled": "${SEED_USERS_ENABLED}",
       "emailVerified": true,
       "email": "doctor1@example.test",
       "firstName": "Doctor",
@@ -83,7 +114,7 @@
     },
     {
       "username": "nurse1",
-      "enabled": true,
+      "enabled": "${SEED_USERS_ENABLED}",
       "emailVerified": true,
       "email": "nurse1@example.test",
       "firstName": "Nurse",
@@ -101,7 +132,7 @@
     },
     {
       "username": "admin1",
-      "enabled": true,
+      "enabled": "${SEED_USERS_ENABLED}",
       "emailVerified": true,
       "email": "admin1@example.test",
       "firstName": "Admin",
@@ -117,5 +148,10 @@
         }
       ]
     }
-  ]
+  ],
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "passwordPolicy": "length(12)"
 }

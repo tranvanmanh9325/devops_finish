@@ -49,6 +49,7 @@ jobs:
               echo "$name=$(openssl rand -hex 16)"
             done
             echo "SMOKE_CLIENT_ENABLED=true"
+            echo "SEED_USERS_ENABLED=true"
           } > .env
       - run: docker compose --env-file .env -f infra/compose.yml up -d --build --wait --wait-timeout 600
       - run: bash infra/smoke-test.sh

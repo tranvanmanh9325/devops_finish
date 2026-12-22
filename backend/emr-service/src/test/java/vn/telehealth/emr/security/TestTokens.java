@@ -37,6 +37,7 @@ class TestTokens {
         var claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .subject("u1")
+                .audience(java.util.List.of("telehealth-api"))
                 .issuedAt(now.minusSeconds(10))
                 .expiresAt(now.plusSeconds(300))
                 .claim("preferred_username", "an");

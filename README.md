@@ -13,7 +13,7 @@ Cần Docker. Chép `.env.example` thành `.env`, đổi mọi giá trị `chang
 docker compose --env-file .env -f infra/compose.yml up -d --build --wait
 ```
 
-Mở http://localhost. Người dùng thử: `patient1`, `doctor1`, `nurse1`, `admin1`,
+Mở http://localhost. Khi đặt `SEED_USERS_ENABLED=true` (chỉ dùng trên máy local) có người dùng thử: `patient1`, `doctor1`, `nurse1`, `admin1`,
 mật khẩu là `SEED_USER_PASSWORD`. Realm chỉ được nạp ở lần chạy đầu; muốn nạp lại
 thì xóa dữ liệu bằng `docker compose --env-file .env -f infra/compose.yml down -v`.
 

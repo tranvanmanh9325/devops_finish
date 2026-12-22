@@ -48,6 +48,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?}
       SMOKE_CLIENT_ENABLED: ${SMOKE_CLIENT_ENABLED:-false}
+      SEED_USERS_ENABLED: ${SEED_USERS_ENABLED:-false}
     volumes:
       - ./keycloak/telehealth-realm.json:/opt/keycloak/data/import/telehealth-realm.json:ro
     healthcheck:
