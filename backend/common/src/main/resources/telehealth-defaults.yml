@@ -1,0 +1,29 @@
+server:
+  forward-headers-strategy: none
+spring:
+  mvc:
+    problemdetails:
+      enabled: true
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+  rabbitmq:
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 20
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 30s
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+app:
+  jwt:
+    issuer-uri: ${JWT_ISSUER_URI:http://localhost/auth/realms/telehealth}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost/auth/realms/telehealth/protocol/openid-connect/certs}

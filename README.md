@@ -2,25 +2,71 @@
 
 Hệ thống khám bệnh trực tuyến (đồ án DevOps, đề tài 3).
 
-- Thiết kế: [docs/superpowers/specs](docs/superpowers/specs)
-- Kế hoạch: [docs/superpowers/plans](docs/superpowers/plans)
+React → Nginx → API Gateway → 4 service Spring Boot; signaling qua WebSocket; Keycloak, PostgreSQL,
+Redis, RabbitMQ, Coturn. Thiết kế: `docs/superpowers/specs/`.
 
-## Chạy trên máy local
+## Chạy trên máy
 
-Cần Docker. Chép `.env.example` thành `.env`, đổi mọi giá trị `change-me`, rồi:
+Cần Docker (và bash, openssl; trên Windows dùng Git Bash).
 
 ```bash
+bash infra/make-env.sh --demo     # tạo .env với mật khẩu ngẫu nhiên và bật tài khoản demo
 docker compose --env-file .env -f infra/compose.yml up -d --build --wait
 ```
 
-Mở http://localhost. Khi đặt `SEED_USERS_ENABLED=true` (chỉ dùng trên máy local) có người dùng thử: `patient1`, `doctor1`, `nurse1`, `admin1`,
-mật khẩu là `SEED_USER_PASSWORD`. Realm chỉ được nạp ở lần chạy đầu; muốn nạp lại
-thì xóa dữ liệu bằng `docker compose --env-file .env -f infra/compose.yml down -v`.
+Mở http://localhost. Tài khoản `patient1`, `doctor1`, `nurse1`, `admin1`, mật khẩu là `SEED_USER_PASSWORD` trong `.env`.
+
+## Kịch bản demo
+
+1. `admin1`: thêm thuốc vào kho.
+2. `doctor1`: khai tên, chuyên khoa; mở ca bắt đầu trong vòng 10 phút tới.
+3. `patient1`: ghi tiền sử, đặt ca, thanh toán (cổng giả lập), vào phòng khám.
+4. `doctor1`: mở phòng khám, gọi video, ghi bệnh án, kê đơn, kết thúc ca.
+5. `nurse1`: nhập sinh hiệu, BHYT, phát thuốc.
+6. `admin1`: xem nhật ký truy cập.
+
+Thêm `?relay=1` vào địa chỉ phòng khám (cả hai bên) để ép video đi qua TURN.
+
+| Muốn chứng minh | Cách làm |
+|---|---|
+| Không trùng lịch | `bash infra/demo-double-booking.sh` |
+| Tự nhả ca khi quá hạn | đặt `APP_HOLD=1m` trong `.env`, chạy lại `up -d`, đặt ca rồi không trả tiền |
+| Bệnh án được mã hóa | `docker compose --env-file .env -f infra/compose.yml exec postgres psql -U postgres -d emr_db -c "select diagnosis from medical_record"` |
+| Toàn bộ luồng, video qua TURN | `cd frontend && npm ci && npx playwright install chromium && npx playwright test` |
 
 ## Kiểm thử
 
-| Phần | Lệnh |
-|---|---|
-| Backend (cần JDK 25) | `cd backend && ./mvnw test` |
-| Frontend (cần Node 26) | `cd frontend && npm ci && npm test` |
-| Cả hệ thống đang chạy (đặt `SMOKE_CLIENT_ENABLED=true`) | `bash infra/smoke-test.sh` |
+```bash
+cd backend && ./mvnw -B test            # JDK 25 và Docker (Testcontainers)
+cd frontend && npm test && npm run build
+bash infra/smoke-test.sh                # cần hệ thống đang chạy; cố ý khóa nurse1 vài phút
+```
+
+## Giám sát
+
+```bash
+docker compose --env-file .env -f infra/compose.yml --profile monitoring up -d
+```
+
+Grafana: http://127.0.0.1:3000, user `admin`, mật khẩu `GRAFANA_ADMIN_PASSWORD`. Trên VPS vào qua SSH tunnel.
+Cảnh báo hiện trong Grafana và Prometheus, chưa gửi email hay tin nhắn.
+
+## Sao lưu
+
+```bash
+bash infra/backup.sh                          # backups/telehealth-<giờ>.tar.enc
+bash infra/restore.sh <file> --verify         # khôi phục thử vào PostgreSQL tạm
+bash infra/restore.sh <file> --replace        # GHI ĐÈ database đang chạy
+```
+
+`EMR_ENCRYPTION_KEYS` và `BACKUP_PASSPHRASE` phải cất riêng: mất khóa thì không đọc lại được bệnh án.
+
+## Khi có sự kiện xử lý thất bại
+
+Sự kiện thử lại hết lượt nằm trong hàng đợi `telehealth.dead` (cảnh báo `DeadLetters`). Sửa nguyên nhân rồi chạy
+`bash infra/replay-dead.sh`.
+
+## Chưa làm
+
+HTTPS và deploy lên VPS. Khi đó Coturn cần `network_mode: host` và `external-ip`, `TURN_URLS` trỏ tên miền,
+`SEED_USERS_ENABLED` và `SMOKE_CLIENT_ENABLED` phải là `false`.

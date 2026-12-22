@@ -13,10 +13,17 @@
   <packaging>pom</packaging>
   <properties>
     <java.version>25</java.version>
+    <!-- Windows may report Asia/Saigon, which PostgreSQL no longer accepts. -->
+    <argLine>-Duser.timezone=UTC</argLine>
     <spring-cloud.version>2026.0.1</spring-cloud.version>
   </properties>
   <modules>
+    <module>common</module>
     <module>emr-service</module>
+    <module>appointment-service</module>
+    <module>billing-service</module>
+    <module>pharmacy-service</module>
+    <module>signaling-service</module>
     <module>gateway</module>
   </modules>
   <dependencyManagement>

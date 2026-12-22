@@ -1,0 +1,15 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: appointment-service
+  config:
+    import: classpath:telehealth-defaults.yml
+  data:
+    redis:
+      # Redis is only the fast first gate: give up quickly and let the database decide.
+      timeout: 500ms
+      connect-timeout: 500ms
+app:
+  hold: 15m
+  sweep-delay: 5s

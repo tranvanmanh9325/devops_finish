@@ -42,16 +42,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Create a throwaway .env
-        run: |
-          {
-            echo "PUBLIC_URL=http://localhost"
-            for name in POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD EMR_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD SEED_USER_PASSWORD; do
-              echo "$name=$(openssl rand -hex 16)"
-            done
-            echo "SMOKE_CLIENT_ENABLED=true"
-            echo "SEED_USERS_ENABLED=true"
-          } > .env
-      - run: docker compose --env-file .env -f infra/compose.yml up -d --build --wait --wait-timeout 600
+        run: bash infra/make-env.sh --demo
+      - run: docker compose --env-file .env -f infra/compose.yml up -d --build --wait --wait-timeout 900
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: frontend
+      # Before the smoke test, which deliberately locks nurse1 out.
+      - run: npx playwright test
+        working-directory: frontend
       - run: bash infra/smoke-test.sh
       - if: failure()
         run: docker compose --env-file .env -f infra/compose.yml logs --tail 100
@@ -68,6 +70,10 @@ jobs:
         include:
           - { name: gateway, context: backend }
           - { name: emr-service, context: backend }
+          - { name: appointment-service, context: backend }
+          - { name: billing-service, context: backend }
+          - { name: pharmacy-service, context: backend }
+          - { name: signaling-service, context: backend }
           - { name: web, context: frontend }
     steps:
       - uses: actions/checkout@v7
