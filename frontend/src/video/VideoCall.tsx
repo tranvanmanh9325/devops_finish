@@ -57,9 +57,11 @@ export function VideoCall({ appointmentId, relayOnly }: { appointmentId: string;
 
   return (
     <div className="video">
-      <p role="status">{STATE[state]}</p>
-      <video ref={remote} autoPlay playsInline className="remote" aria-label="Video người bên kia" />
-      <video ref={local} autoPlay playsInline muted className="local" aria-label="Video của bạn" />
+      <div className="stage">
+        <p role="status">{STATE[state]}</p>
+        <video ref={remote} autoPlay playsInline className="remote" aria-label="Video người bên kia" />
+        <video ref={local} autoPlay playsInline muted className="local" aria-label="Video của bạn" />
+      </div>
       {state === 'closed' && <button onClick={() => setAttempt((a) => a + 1)}>Kết nối lại</button>}
     </div>
   )

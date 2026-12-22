@@ -1,3 +1,4 @@
+import { Inbox } from 'lucide-react'
 import type { FormEvent, ReactNode } from 'react'
 
 export const when = (iso: string) =>
@@ -35,7 +36,38 @@ export const Messages = ({ error, done }: { error?: string; done?: string }) => 
 )
 
 export const Empty = ({ when: empty, children }: { when: boolean; children: ReactNode }) =>
-  empty ? <p className="muted">{children}</p> : null
+  empty ? (
+    <div className="empty">
+      <Inbox aria-hidden size={28} />
+      <p>{children}</p>
+    </div>
+  ) : null
+
+/** Initials of the last two words, which is how Vietnamese names are usually shortened. */
+export const Avatar = ({ name }: { name: string }) => (
+  <span className="avatar" aria-hidden>
+    {name.trim().split(/\s+/).slice(-2).map((w) => w[0]?.toUpperCase()).join('')}
+  </span>
+)
+
+export function DateBlock({ iso }: { iso: string }) {
+  const date = new Date(iso)
+  return (
+    <div className="date" aria-hidden>
+      <b>{date.getDate()}</b>
+      <span>THÁNG {date.getMonth() + 1}</span>
+    </div>
+  )
+}
+
+export const time = (iso: string) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+
+export const Stat = ({ icon, value, label }: { icon: ReactNode; value: ReactNode; label: string }) => (
+  <div className="stat">
+    <span className="icon-tile" aria-hidden>{icon}</span>
+    <div><b>{value}</b><span>{label}</span></div>
+  </div>
+)
 
 export function Field({ label, name, type = 'text', required, defaultValue, multiline, ...rest }: {
   label: string

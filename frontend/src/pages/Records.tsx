@@ -55,7 +55,7 @@ export function MyRecords({ patientId }: { patientId: string }) {
   const p = profile.data
 
   return (
-    <>
+    <div className="columns">
       <Card title="Hồ sơ cá nhân">
         <Messages error={action.error ?? profile.error} done={action.done} />
         {p && (
@@ -68,6 +68,7 @@ export function MyRecords({ patientId }: { patientId: string }) {
           </Form>
         )}
       </Card>
+      <div>
       <Card title="Bệnh án">
         <Messages error={chart.error} />
         <ChartView chart={chart.data} />
@@ -76,6 +77,7 @@ export function MyRecords({ patientId }: { patientId: string }) {
         <Messages error={prescriptions.error} />
         <PrescriptionList items={prescriptions.data} />
       </Card>
-    </>
+      </div>
+    </div>
   )
 }
