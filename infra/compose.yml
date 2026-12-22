@@ -92,7 +92,7 @@ services:
     mem_limit: 384m
 
   nginx:
-    image: nginx:1.30.9-alpine
+    build: { context: ../frontend }
     restart: unless-stopped
     ports:
       - "80:80"
