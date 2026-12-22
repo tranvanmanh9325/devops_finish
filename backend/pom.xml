@@ -17,6 +17,7 @@
   </properties>
   <modules>
     <module>emr-service</module>
+    <module>gateway</module>
   </modules>
   <dependencyManagement>
     <dependencies>
