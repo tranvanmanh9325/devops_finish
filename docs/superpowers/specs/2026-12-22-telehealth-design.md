@@ -143,6 +143,8 @@ Nguồn: endoflife.date và GitHub releases, ngày 2026-12-22. Khi dựng, nếu
 5. Đơn thuốc.
 6. Giám sát, sao lưu, kịch bản demo.
 
+Cập nhật 2026-12-22: theo yêu cầu người làm, hoàn thiện mục 2–6 trên máy trước; deploy lên VPS làm sau cùng.
+
 ## 15. Để người dựng tự quyết
 
 Cấu trúc package, tên endpoint, lược đồ bảng chi tiết, bố cục màn hình, ngưỡng cảnh báo.
