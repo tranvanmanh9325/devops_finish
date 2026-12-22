@@ -1,6 +1,8 @@
 package vn.telehealth.gateway;
 
+import java.security.Principal;
 import java.util.List;
+import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
@@ -23,10 +25,16 @@ public class SecurityConfig {
         return http
                 .csrf(csrf -> csrf.disable()) // bearer tokens only, no cookies
                 .authorizeExchange(a -> a
-                        .pathMatchers("/actuator/health/**").permitAll()
+                        .pathMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(j -> {}))
                 .build();
+    }
+
+    // Rate limits are counted per signed-in user.
+    @Bean
+    KeyResolver userKey() {
+        return exchange -> exchange.getPrincipal().map(Principal::getName);
     }
 
     // Only access tokens issued for this API, for a known user.
