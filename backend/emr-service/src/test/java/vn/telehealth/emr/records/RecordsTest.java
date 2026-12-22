@@ -172,4 +172,15 @@ class RecordsTest {
                 "{\"appointmentId\":\"" + cancelled + "\",\"diagnosis\":\"x\"}"))).isNotEqualTo(201);
         assertThat(code(send(get("/api/emr/patients/p-c/records"), as("d-first", "DOCTOR"), null))).isEqualTo(200);
     }
+
+    @Test
+    void refusedWritesAreLoggedToo() throws Exception {
+        var appointment = confirmed("p-ref", "d-ref");
+        var body = "{\"appointmentId\":\"" + appointment + "\",\"diagnosis\":\"x\"}";
+        assertThat(code(send(post("/api/emr/records"), as("p-ref", "PATIENT"), body))).isEqualTo(403);
+        assertThat(logged("p-ref", "WRITE_RECORD", false)).isEqualTo(1);
+        release(appointment, "p-ref", "d-ref");
+        assertThat(code(send(post("/api/emr/records"), as("d-ref", "DOCTOR"), body))).isEqualTo(404);
+        assertThat(logged("d-ref", "WRITE_RECORD", false)).isEqualTo(1);
+    }
 }

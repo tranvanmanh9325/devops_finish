@@ -97,11 +97,11 @@ class RecordsController {
     }
 
     @PostMapping("/records")
-    @PreAuthorize("hasRole('DOCTOR')")
     @ResponseStatus(HttpStatus.CREATED)
     RecordView write(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RecordRequest body) {
-        var relation = access.relation(body.appointmentId());
-        access.require(relation.doctorId().equals(jwt.getSubject()), jwt, relation.patientId(), "WRITE_RECORD");
+        var relation = access.relation(body.appointmentId(), jwt, "WRITE_RECORD");
+        access.require(Users.hasRole(jwt, "DOCTOR") && relation.doctorId().equals(jwt.getSubject()), jwt,
+                relation.patientId(), "WRITE_RECORD");
         var record = new MedicalRecord();
         record.id = UUID.randomUUID();
         record.appointmentId = relation.appointmentId();
@@ -117,7 +117,7 @@ class RecordsController {
     @PutMapping("/appointments/{appointmentId}/vitals")
     VitalsView vitals(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID appointmentId,
             @Valid @RequestBody VitalsRequest body) {
-        var relation = access.relation(appointmentId);
+        var relation = access.relation(appointmentId, jwt, "WRITE_VITALS");
         access.require(Users.hasRole(jwt, "NURSE"), jwt, relation.patientId(), "WRITE_VITALS");
         var entry = new Vitals();
         entry.appointmentId = appointmentId;

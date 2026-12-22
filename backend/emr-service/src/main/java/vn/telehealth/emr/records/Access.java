@@ -35,14 +35,22 @@ class Access {
                         .params(jwt.getSubject(), patientId).query(Boolean.class).single();
     }
 
-    Relation relation(UUID appointmentId) {
-        return jdbc.sql("select * from care_relation where appointment_id = ? and active").param(appointmentId)
-                .query(Relation.class).optional()
+    /** A confirmed appointment; trying to write on a released one is logged as a refusal. */
+    Relation relation(UUID appointmentId, Jwt jwt, String action) {
+        var found = jdbc.sql("select * from care_relation where appointment_id = ?").param(appointmentId)
+                .query(Relation.class).optional();
+        found.filter(r -> !r.active()).ifPresent(r -> log(false, jwt, r.patientId(), action));
+        return found.filter(Relation::active)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lịch chưa được xác nhận"));
     }
 
     /** Logs before anything is read or changed, then refuses if not allowed. */
     void require(boolean allowed, Jwt jwt, String patientId, String action) {
+        log(allowed, jwt, patientId, action);
+        if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    private void log(boolean allowed, Jwt jwt, String patientId, String action) {
         var roles = new KeycloakRoleConverter().convert(jwt).stream()
                 .map(a -> a.getAuthority().substring(5))
                 .collect(Collectors.joining(","));
@@ -54,6 +62,5 @@ class Access {
                 .params(jwt.getSubject(), roles, patientId, action, allowed,
                         ip != null ? ip : request.getRemoteAddr())
                 .update();
-        if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
 }
