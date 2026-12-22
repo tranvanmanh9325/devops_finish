@@ -10,4 +10,4 @@ FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 10001 app
 COPY --from=build /app.jar /app.jar
 USER 10001
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=55", "-XX:+UseSerialGC", "-Duser.timezone=UTC", "-jar", "/app.jar"]

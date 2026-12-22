@@ -16,17 +16,88 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
-      EMR_DB_PASSWORD: ${EMR_DB_PASSWORD:?}
     volumes:
       - postgres-data:/var/lib/postgresql
-      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       retries: 30
     networks: [private-medical-net]
     mem_limit: 600m
+
+  db-init:
+    image: postgres:19.0
+    entrypoint: ["bash", "/init.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      EMR_DB_PASSWORD: ${EMR_DB_PASSWORD:?}
+      EMR_APP_DB_PASSWORD: ${EMR_APP_DB_PASSWORD:?}
+      APPOINTMENT_DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?}
+      PHARMACY_DB_PASSWORD: ${PHARMACY_DB_PASSWORD:?}
+    volumes:
+      - ./postgres/init.sh:/init.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [private-medical-net]
+    mem_limit: 128m
+
+  redis:
+    image: redis:8.12.2
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 100mb"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "sh", "-c", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 30
+    networks: [private-medical-net]
+    mem_limit: 128m
+
+  rabbitmq:
+    image: rabbitmq:4.4.2
+    restart: unless-stopped
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: telehealth
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    networks: [private-medical-net]
+    mem_limit: 384m
+
+  # TURN relay for calls that cannot connect directly. Local mapping only; a public server
+  # needs host networking and external-ip (deployment step).
+  coturn:
+    image: coturn/coturn:4.19.2
+    restart: unless-stopped
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        exec turnserver -n --log-file=stdout --no-cli --fingerprint --realm=telehealth
+        --use-auth-secret --static-auth-secret="$$TURN_SECRET"
+        --min-port=49160 --max-port=49200
+        --no-multicast-peers
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255
+        --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255
+        --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255
+        --allowed-peer-ip="$$(hostname -i)"
+    environment:
+      TURN_SECRET: ${TURN_SECRET:?}
+    ports:
+      - "127.0.0.1:3478:3478/udp"
+      - "127.0.0.1:3478:3478/tcp"
+      - "127.0.0.1:49160-49200:49160-49200/udp"
+    networks: [edge]
+    mem_limit: 96m
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.4
@@ -63,19 +134,114 @@ services:
       retries: 60
       start_period: 30s
     depends_on:
-      postgres: { condition: service_healthy }
+      db-init: { condition: service_completed_successfully }
     networks: [edge, private-medical-net]
     mem_limit: 800m
 
   emr-service:
     build: { context: ../backend, args: { MODULE: emr-service } }
     restart: unless-stopped
-    environment: *jwt
+    environment:
+      <<: *jwt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/emr_db
+      SPRING_DATASOURCE_USERNAME: emr_app
+      SPRING_DATASOURCE_PASSWORD: ${EMR_APP_DB_PASSWORD:?}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: telehealth
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      SPRING_FLYWAY_USER: emr
+      SPRING_FLYWAY_PASSWORD: ${EMR_DB_PASSWORD:?}
+      EMR_ENCRYPTION_KEYS: ${EMR_ENCRYPTION_KEYS:?}
     healthcheck:
       <<: *java-health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    networks: [private-medical-net]
+    mem_limit: 448m
+
+  appointment-service:
+    build: { context: ../backend, args: { MODULE: appointment-service } }
+    restart: unless-stopped
+    environment:
+      <<: *jwt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/appointment_db
+      SPRING_DATASOURCE_USERNAME: appointment
+      SPRING_DATASOURCE_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: telehealth
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      APP_HOLD: ${APP_HOLD:-15m}
+    healthcheck:
+      <<: *java-health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [private-medical-net]
+    mem_limit: 448m
+
+  billing-service:
+    build: { context: ../backend, args: { MODULE: billing-service } }
+    restart: unless-stopped
+    environment:
+      <<: *jwt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/billing_db
+      SPRING_DATASOURCE_USERNAME: billing
+      SPRING_DATASOURCE_PASSWORD: ${BILLING_DB_PASSWORD:?}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: telehealth
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+    healthcheck:
+      <<: *java-health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
     networks: [private-medical-net]
     mem_limit: 384m
+
+  pharmacy-service:
+    build: { context: ../backend, args: { MODULE: pharmacy-service } }
+    restart: unless-stopped
+    environment:
+      <<: *jwt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pharmacy_db
+      SPRING_DATASOURCE_USERNAME: pharmacy
+      SPRING_DATASOURCE_PASSWORD: ${PHARMACY_DB_PASSWORD:?}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: telehealth
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+    healthcheck:
+      <<: *java-health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    networks: [private-medical-net]
+    mem_limit: 384m
+
+  signaling-service:
+    build: { context: ../backend, args: { MODULE: signaling-service } }
+    restart: unless-stopped
+    environment:
+      <<: *jwt
+      APPOINTMENT_URI: http://appointment-service:8082
+      PUBLIC_URL: ${PUBLIC_URL}
+      TURN_SECRET: ${TURN_SECRET:?}
+      TURN_URLS: ${TURN_URLS:-turn:localhost:3478?transport=udp,turn:localhost:3478?transport=tcp}
+    healthcheck:
+      <<: *java-health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+    depends_on:
+      keycloak: { condition: service_healthy }
+      appointment-service: { condition: service_healthy }
+    networks: [edge, private-medical-net]
+    mem_limit: 320m
 
   gateway:
     build: { context: ../backend, args: { MODULE: gateway } }
@@ -83,12 +249,21 @@ services:
     environment:
       <<: *jwt
       EMR_URI: http://emr-service:8081
+      APPOINTMENT_URI: http://appointment-service:8082
+      BILLING_URI: http://billing-service:8083
+      PHARMACY_URI: http://pharmacy-service:8084
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
     healthcheck:
       <<: *java-health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
     depends_on:
       emr-service: { condition: service_healthy }
+      appointment-service: { condition: service_healthy }
+      billing-service: { condition: service_healthy }
+      pharmacy-service: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+      redis: { condition: service_healthy }
     networks: [edge, private-medical-net]
     mem_limit: 384m
 
@@ -105,6 +280,7 @@ services:
       retries: 20
     depends_on:
       gateway: { condition: service_healthy }
+      signaling-service: { condition: service_healthy }
     networks: [edge]
     mem_limit: 64m
 
@@ -115,3 +291,4 @@ networks:
 
 volumes:
   postgres-data:
+  rabbitmq-data:

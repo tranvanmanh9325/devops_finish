@@ -37,13 +37,18 @@ for path in auth/admin/master/console/ auth/realms/master AUTH/admin/ auth//admi
   [ "$code" = 404 ] || fail "$path answered $code"
 done
 
+for path in appointments/doctors billing/invoices/mine pharmacy/prescriptions/mine emr/me; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_URL/api/$path" -H "Authorization: Bearer $token")
+  [ "$code" = 200 ] || fail "/api/$path answered $code"
+done
+
 # Lock nurse1 with wrong passwords; the right one must then be refused.
 for _ in 1 2 3 4 5 6; do login smoke-test nurse1 wrong >/dev/null; done
 locked=$(login smoke-test nurse1 "$SEED_USER_PASSWORD" | field access_token)
 [ -z "$locked" ] || fail "password guessing is not limited"
 
 exposed=$(docker compose --env-file .env -f infra/compose.yml ps --format '{{.Service}} {{.Ports}}' \
-  | grep -- '->' | grep -v '^nginx ' || true)
+  | grep -- '->' | grep -vE '^(nginx|coturn) |^grafana 127\.0\.0\.1:' || true)
 [ -z "$exposed" ] || fail "services other than nginx publish ports: $exposed"
 
 echo OK
