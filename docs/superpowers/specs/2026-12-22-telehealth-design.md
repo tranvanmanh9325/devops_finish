@@ -48,7 +48,7 @@ Sự kiện giữa các service: RabbitMQ
 | gateway (Spring Cloud Gateway) | Định tuyến, kiểm tra JWT, giới hạn tần suất | không |
 | emr-service | Hồ sơ bệnh nhân, bệnh án, nhật ký truy cập | `emr_db` |
 | appointment-service | Lịch bác sĩ, giữ chỗ, xác nhận, thông báo | `appointment_db`, Redis |
-| signaling-service (Spring WebSocket) | Phòng chờ, trao đổi SDP/ICE, cấp mật khẩu TURN tạm | Redis |
+| signaling-service (Node.js, WebSocket, đúng công nghệ đề yêu cầu) | Phòng chờ, trao đổi SDP/ICE, cấp mật khẩu TURN tạm | Bộ nhớ (một bản chạy) |
 | pharmacy-service | Danh mục thuốc, đơn thuốc, kho | `pharmacy_db` |
 | billing-service | Phí khám, BHYT, hóa đơn, thanh toán | `billing_db` |
 

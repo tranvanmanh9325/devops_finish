@@ -27,6 +27,22 @@ jobs:
       - run: ./mvnw -B test
         working-directory: backend
 
+  signaling:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: signaling
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: signaling/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -67,7 +83,7 @@ jobs:
 
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, smoke]
+    needs: [backend, signaling, frontend, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -80,7 +96,7 @@ jobs:
           - { name: appointment-service, context: backend }
           - { name: billing-service, context: backend }
           - { name: pharmacy-service, context: backend }
-          - { name: signaling-service, context: backend }
+          - { name: signaling-service, context: signaling }
           - { name: web, context: frontend }
     steps:
       - uses: actions/checkout@v7
