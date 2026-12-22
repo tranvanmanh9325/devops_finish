@@ -5,3 +5,9 @@ spring:
     name: emr-service
   config:
     import: classpath:telehealth-defaults.yml
+  jpa:
+    open-in-view: false
+app:
+  crypto:
+    # "version:base64 32 bytes", comma separated. The highest version encrypts.
+    keys: ${EMR_ENCRYPTION_KEYS:}
