@@ -22,8 +22,15 @@ Mở http://localhost. Tài khoản `patient1`, `doctor1`, `nurse1`, `admin1`, m
 2. `doctor1`: khai tên, chuyên khoa; mở ca bắt đầu trong vòng 10 phút tới.
 3. `patient1`: ghi tiền sử, đặt ca, thanh toán (cổng giả lập), vào phòng khám.
 4. `doctor1`: mở phòng khám, gọi video, ghi bệnh án, kê đơn, kết thúc ca.
-5. `nurse1`: nhập sinh hiệu, BHYT, phát thuốc.
-6. `admin1`: xem nhật ký truy cập.
+5. `nurse1`: nhập sinh hiệu, bảo hiểm (BHYT hoặc BHTN), phát thuốc.
+6. `patient1`: xem và in hóa đơn ở mục Hóa đơn.
+7. `admin1`: xem nhật ký truy cập bệnh án và đơn thuốc.
+
+Ca khám được xác nhận thì có sẵn một đơn thuốc nháp cho bác sĩ, và cả hai bên được nhắc trước giờ khám 60 phút
+(`app.remind-before`). Danh sách ca trống được lưu tạm trong Redis tối đa 30 giây. Cùng một lượt đọc đơn thuốc
+lặp lại trong một phút chỉ ghi nhật ký một lần.
+
+Chạy demo ngay sau `infra/smoke-test.sh` thì đợi 1 phút: smoke test cố ý làm `nurse1` bị khóa tạm.
 
 Thêm `?relay=1` vào địa chỉ phòng khám (cả hai bên) để ép video đi qua TURN.
 
