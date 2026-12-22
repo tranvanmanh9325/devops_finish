@@ -40,10 +40,33 @@ const route = (page: Page) =>
 /** datetime-local takes wall-clock time without a zone. */
 const local = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
-const playing = (page: Page) =>
-  expect
-    .poll(() => page.locator('video.remote').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 })
-    .toBeGreaterThan(1)
+/** What the browser knows about the call, printed when no video arrives. */
+const describeCall = (page: Page) =>
+  page.evaluate(async () => {
+    const peers = (window as unknown as { peers: RTCPeerConnection[] }).peers
+    const out = []
+    for (const p of peers) {
+      const stats = [...(await p.getStats()).values()]
+      out.push({ state: p.connectionState, signaling: p.signalingState,
+        local: stats.filter((s) => s.type === 'local-candidate').length,
+        remote: stats.filter((s) => s.type === 'remote-candidate').length,
+        video: stats.filter((s) => s.type === 'inbound-rtp' && s.kind === 'video').map((s) => s.framesDecoded) })
+    }
+    const video = document.querySelector<HTMLVideoElement>('video.remote')
+    return JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('.video [role=status]')?.textContent,
+      paused: video?.paused, ready: video?.readyState, stream: Boolean(video?.srcObject), out })
+  })
+
+const playing = async (page: Page) => {
+  try {
+    await expect
+      .poll(() => page.locator('video.remote').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 })
+      .toBeGreaterThan(1)
+  } catch (e) {
+    console.log('no video:', await describeCall(page))
+    throw e
+  }
+}
 
 test('book, pay, call over TURN, examine, prescribe, dispense, audit', async ({ browser }) => {
   const run = Date.now().toString(36)
