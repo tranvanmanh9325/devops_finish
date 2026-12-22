@@ -122,6 +122,7 @@ services:
       SEED_USERS_ENABLED: ${SEED_USERS_ENABLED:-false}
     volumes:
       - ./keycloak/telehealth-realm.json:/opt/keycloak/data/import/telehealth-realm.json:ro
+      - ./keycloak/themes/telehealth:/opt/keycloak/themes/telehealth:ro
     healthcheck:
       test:
         - CMD-SHELL

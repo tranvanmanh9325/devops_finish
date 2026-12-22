@@ -1,5 +1,11 @@
 {
   "realm": "telehealth",
+  "displayName": "Khám bệnh trực tuyến",
+  "displayNameHtml": "Khám bệnh trực tuyến",
+  "loginTheme": "telehealth",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["vi"],
+  "defaultLocale": "vi",
   "enabled": true,
   "sslRequired": "external",
   "accessTokenLifespan": 300,
