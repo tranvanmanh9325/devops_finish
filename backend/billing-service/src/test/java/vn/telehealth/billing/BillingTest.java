@@ -123,4 +123,29 @@ class BillingTest {
         assertThat(jdbc.sql("select amount from invoice where appointment_id = ?").param(id)
                 .query(Long.class).single()).isEqualTo(100_000);
     }
+
+    private int insure(String patient, String body) throws Exception {
+        return mvc.perform(put("/api/billing/insurance/" + patient).header("Authorization", as("n1", "NURSE"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private String insuranceOn(UUID id) {
+        return jdbc.sql("select coalesce(insurance_type, 'NONE') from invoice where appointment_id = ?").param(id)
+                .query(String.class).single();
+    }
+
+    @Test
+    void theInvoiceNamesTheInsuranceItApplied() throws Exception {
+        assertThat(insuranceOn(invoice("p-none", 100_000))).isEqualTo("NONE");
+        assertThat(insure("p-tn", "{\"type\":\"BHTN\",\"cardNumber\":\"TN1\",\"percent\":30}")).isEqualTo(200);
+        var id = invoice("p-tn", 100_000);
+        assertThat(insuranceOn(id)).isEqualTo("BHTN");
+        assertThat(insure("p-tn", "{\"cardNumber\":\"YT1\",\"percent\":80}")).isEqualTo(200);
+        assertThat(insuranceOn(id)).isEqualTo("BHYT");
+        var mine = mvc.perform(get("/api/billing/invoices/mine").header("Authorization", as("p-tn", "PATIENT")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mine).contains("\"insuranceType\":\"BHYT\"");
+        assertThat(insure("p-tn", "{\"type\":\"XYZ\",\"cardNumber\":\"1\",\"percent\":10}")).isEqualTo(400);
+    }
 }

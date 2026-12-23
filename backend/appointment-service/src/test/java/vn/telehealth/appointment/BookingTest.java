@@ -296,4 +296,41 @@ class BookingTest {
             docker.unpauseContainerCmd(redisContainer.getContainerId()).exec();
         }
     }
+
+    private String freeSlots(String doctor) throws Exception {
+        return send(get("/api/appointments/slots?doctorId=" + doctor), as("viewer", "PATIENT"), null)
+                .getResponse().getContentAsString();
+    }
+
+    @Test
+    void theFreeSlotListIsCachedAndDroppedWhenItChanges() throws Exception {
+        var first = slot("d-cache");
+        assertThat(freeSlots("d-cache")).contains(first);
+        assertThat(redis.hasKey("schedule:d-cache")).isTrue();
+        var second = slot("d-cache");
+        assertThat(freeSlots("d-cache")).contains(first, second);
+        booked(first, "p-cache");
+        assertThat(freeSlots("d-cache")).contains(second).doesNotContain(first);
+    }
+
+    @Test
+    void aConfirmedVisitIsRemindedOnceShortlyBeforeIt() throws Exception {
+        send(put("/api/appointments/doctors/me"), as("d-remind", "DOCTOR"),
+                "{\"name\":\"BS R\",\"specialty\":\"Noi\"}");
+        var created = send(post("/api/appointments/slots"), as("d-remind", "DOCTOR"),
+                "{\"startAt\":\"" + Instant.now().plusSeconds(1800) + "\",\"minutes\":15}");
+        var id = booked(body(created).get("id").asString(), "p-remind");
+        payment("payment.succeeded", id, UUID.randomUUID());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            assertThat(reminders("p-remind")).isEqualTo(1);
+            assertThat(reminders("d-remind")).isEqualTo(1);
+        });
+        await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(2))
+                .until(() -> reminders("p-remind") == 1);
+    }
+
+    private long reminders(String user) {
+        return jdbc.sql("select count(*) from notification where user_id = ? and message like 'Nhắc lịch%'")
+                .param(user).query(Long.class).single();
+    }
 }

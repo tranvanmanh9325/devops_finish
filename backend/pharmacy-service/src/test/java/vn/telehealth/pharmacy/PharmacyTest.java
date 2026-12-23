@@ -156,4 +156,70 @@ class PharmacyTest {
         assertThat(code(send(put(path), as("a1", "ADMIN"), "{\"add\":-500}"))).isEqualTo(409);
         assertThat(stock(drug)).isEqualTo(140);
     }
+
+    private String text(MvcResult result) throws Exception {
+        return result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private String mine(String user, String role) throws Exception {
+        return text(send(get("/api/pharmacy/prescriptions/mine"), as(user, role), null));
+    }
+
+    private long drafts(UUID appointment) {
+        return jdbc.sql("select count(*) from prescription where appointment_id = ? and status = 'DRAFT'")
+                .param(appointment).query(Long.class).single();
+    }
+
+    private long logged(String actor, String action, boolean allowed) {
+        return jdbc.sql("select count(*) from access_log where actor = ? and action = ? and allowed = ?")
+                .params(actor, action, allowed).query(Long.class).single();
+    }
+
+    @Test
+    void aConfirmedVisitGetsADraftThatThePrescriptionFillsIn() throws Exception {
+        var drug = drug("Salbutamol", 5);
+        var appointment = confirmed("p7", "d7");
+        await().atMost(Duration.ofSeconds(10)).until(() -> drafts(appointment) == 1);
+        assertThat(mine("d7", "DOCTOR")).contains("DRAFT");
+        assertThat(mine("p7", "PATIENT")).isEqualTo("[]");
+        var issued = id(prescribe(appointment, "d7", item(drug, 1)));
+        assertThat(drafts(appointment)).isZero();
+        assertThat(mine("p7", "PATIENT")).contains(issued);
+        assertThat(jdbc.sql("select count(*) from prescription where appointment_id = ?").param(appointment)
+                .query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aCancelledVisitDropsItsDraft() throws Exception {
+        var appointment = confirmed("p8", "d8");
+        await().atMost(Duration.ofSeconds(10)).until(() -> drafts(appointment) == 1);
+        release(appointment, "p8", "d8");
+        await().atMost(Duration.ofSeconds(10)).until(() -> drafts(appointment) == 0);
+    }
+
+    @Test
+    void everyLookAtAPrescriptionIsLogged() throws Exception {
+        var drug = drug("Metformin", 9);
+        var appointment = confirmed("p9", "d9");
+        var issued = id(prescribe(appointment, "d9", item(drug, 1)));
+        assertThat(logged("d9", "WRITE_PRESCRIPTION", true)).isEqualTo(1);
+        assertThat(code(prescribe(appointment, "d-spy", item(drug, 1)))).isEqualTo(403);
+        assertThat(logged("d-spy", "WRITE_PRESCRIPTION", false)).isEqualTo(1);
+        mine("p9", "PATIENT");
+        mine("p9", "PATIENT");
+        assertThat(logged("p9", "READ_PRESCRIPTIONS", true)).isEqualTo(1);
+        send(get("/api/pharmacy/prescriptions"), as("n9", "NURSE"), null);
+        assertThat(logged("n9", "READ_PRESCRIPTIONS", true)).isPositive();
+        assertThat(code(send(post("/api/pharmacy/prescriptions/" + issued + "/dispense"), as("p-x9", "PATIENT"), null)))
+                .isEqualTo(403);
+        assertThat(logged("p-x9", "DISPENSE", false)).isEqualTo(1);
+        assertThat(dispense(issued)).isEqualTo(200);
+        assertThat(logged("n1", "DISPENSE", true)).isPositive();
+        assertThat(text(send(get("/api/pharmacy/audit"), as("a1", "ADMIN"), null))).contains("WRITE_PRESCRIPTION");
+        assertThat(code(send(get("/api/pharmacy/audit"), as("d9", "DOCTOR"), null))).isEqualTo(403);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.sql("delete from access_log").update())
+                .hasMessageContaining("append-only");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.sql("update access_log set actor = 'x'").update())
+                .hasMessageContaining("append-only");
+    }
 }

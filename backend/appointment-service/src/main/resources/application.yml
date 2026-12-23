@@ -13,3 +13,4 @@ spring:
 app:
   hold: 15m
   sweep-delay: 5s
+  remind-before: 60m

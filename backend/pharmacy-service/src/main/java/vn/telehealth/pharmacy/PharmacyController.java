@@ -5,6 +5,7 @@ import jakarta.validation.constraints.*;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.dao.DuplicateKeyException;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import vn.telehealth.common.messaging.DomainEvent;
 import vn.telehealth.common.messaging.Inbox;
+import vn.telehealth.common.security.Users;
 
 @RestController
 @RequestMapping("/api/pharmacy")
@@ -45,8 +47,15 @@ class PharmacyController {
 
     private final JdbcClient jdbc;
     private final Inbox inbox;
+    private final Audit audit;
 
-    PharmacyController(JdbcClient jdbc, Inbox inbox) {
+    record LogEntry(long id, String actor, String actorRoles, String patientId, String action, boolean allowed,
+            String ip, OffsetDateTime at) {}
+
+    private record Relation(String doctorId, String patientId, boolean active) {}
+
+    PharmacyController(JdbcClient jdbc, Inbox inbox, Audit audit) {
+        this.audit = audit;
         this.jdbc = jdbc;
         this.inbox = inbox;
     }
@@ -82,18 +91,24 @@ class PharmacyController {
     }
 
     @PostMapping("/prescriptions")
-    @PreAuthorize("hasRole('DOCTOR')")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Prescription prescribe(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PrescriptionRequest body) {
-        var patient = jdbc.sql("select patient_id from care_relation where appointment_id = ? and doctor_id = ? and active")
-                .params(body.appointmentId(), jwt.getSubject()).query(String.class).optional()
+        var relation = jdbc.sql("select doctor_id, patient_id, active from care_relation where appointment_id = ?")
+                .param(body.appointmentId()).query(Relation.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-        var id = UUID.randomUUID();
-        jdbc.sql("""
-                        insert into prescription(id, appointment_id, patient_id, doctor_id, status)
-                        values (?, ?, ?, ?, 'ISSUED')""")
-                .params(id, body.appointmentId(), patient, jwt.getSubject()).update();
+        audit.require(Users.hasRole(jwt, "DOCTOR") && relation.active() && relation.doctorId().equals(jwt.getSubject()),
+                jwt, relation.patientId(), "WRITE_PRESCRIPTION");
+        // The draft opened by the confirmation is taken over; a further prescription gets its own row.
+        var id = jdbc.sql("""
+                        update prescription set status = 'ISSUED', created_at = now()
+                        where appointment_id = ? and status = 'DRAFT' returning id""")
+                .param(body.appointmentId()).query(UUID.class).optional()
+                .orElseGet(() -> jdbc.sql("""
+                                insert into prescription(id, appointment_id, patient_id, doctor_id, status)
+                                values (?, ?, ?, ?, 'ISSUED') returning id""")
+                        .params(UUID.randomUUID(), body.appointmentId(), relation.patientId(), jwt.getSubject())
+                        .query(UUID.class).single());
         for (var item : body.items()) {
             var added = jdbc.sql("""
                             insert into prescription_item(prescription_id, drug_id, quantity, dosage)
@@ -110,24 +125,40 @@ class PharmacyController {
     /** The patient's prescriptions, or the ones a doctor wrote. */
     @GetMapping("/prescriptions/mine")
     List<Prescription> mine(@AuthenticationPrincipal Jwt jwt) {
-        return jdbc.sql("""
-                        select id from prescription where patient_id = ? or doctor_id = ?
+        var found = jdbc.sql("""
+                        select id from prescription where (patient_id = ? and status <> 'DRAFT') or doctor_id = ?
                         order by created_at desc limit 50""")
                 .params(jwt.getSubject(), jwt.getSubject()).query(UUID.class).list()
                 .stream().map(this::load).toList();
+        var patients = found.stream().map(Prescription::patientId).collect(Collectors.toSet());
+        if (Users.hasRole(jwt, "PATIENT")) patients.add(jwt.getSubject());
+        patients.forEach(patient -> audit.record(true, jwt, patient, "READ_PRESCRIPTIONS"));
+        return found;
     }
 
     @GetMapping("/prescriptions")
     @PreAuthorize("hasRole('NURSE')")
-    List<Prescription> waiting() {
-        return jdbc.sql("select id from prescription where status = 'ISSUED' order by created_at limit 50")
+    List<Prescription> waiting(@AuthenticationPrincipal Jwt jwt) {
+        var found = jdbc.sql("select id from prescription where status = 'ISSUED' order by created_at limit 50")
                 .query(UUID.class).list().stream().map(this::load).toList();
+        found.stream().map(Prescription::patientId).distinct()
+                .forEach(patient -> audit.record(true, jwt, patient, "READ_PRESCRIPTIONS"));
+        return found;
+    }
+
+    @GetMapping("/audit")
+    @PreAuthorize("hasRole('ADMIN')")
+    List<LogEntry> log() {
+        return jdbc.sql("select * from access_log order by id desc limit 200").query(LogEntry.class).list();
     }
 
     @PostMapping("/prescriptions/{id}/dispense")
-    @PreAuthorize("hasRole('NURSE')")
     @Transactional
-    Prescription dispense(@PathVariable UUID id) {
+    Prescription dispense(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        var nurse = Users.hasRole(jwt, "NURSE");
+        jdbc.sql("select patient_id from prescription where id = ?").param(id).query(String.class).optional()
+                .ifPresent(patient -> audit.require(nurse, jwt, patient, "DISPENSE"));
+        if (!nurse) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var claimed = jdbc.sql("update prescription set status = 'DISPENSED' where id = ? and status = 'ISSUED'")
                 .param(id).update();
         if (claimed == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn đã phát hoặc không tồn tại");
@@ -158,6 +189,16 @@ class PharmacyController {
                             on conflict (appointment_id) do update set active = care_relation.active and excluded.active""")
                     .params(event.appointmentId(), event.doctorId(), event.patientId(), !released)
                     .update();
+            jdbc.sql("""
+                            insert into prescription(id, appointment_id, patient_id, doctor_id, status)
+                            select ?, r.appointment_id, r.patient_id, r.doctor_id, 'DRAFT' from care_relation r
+                            where r.appointment_id = ? and r.active
+                            and not exists (select 1 from prescription p where p.appointment_id = r.appointment_id)""")
+                    .params(UUID.randomUUID(), event.appointmentId()).update();
+            jdbc.sql("""
+                            delete from prescription where appointment_id = ? and status = 'DRAFT'
+                            and exists (select 1 from care_relation r where r.appointment_id = ? and not r.active)""")
+                    .params(event.appointmentId(), event.appointmentId()).update();
         });
     }
 

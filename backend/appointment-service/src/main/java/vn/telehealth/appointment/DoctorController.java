@@ -33,9 +33,11 @@ class DoctorController {
     record Slot(UUID id, String doctorId, OffsetDateTime startAt, OffsetDateTime endAt, boolean closed) {}
 
     private final JdbcClient jdbc;
+    private final ScheduleCache cache;
 
-    DoctorController(JdbcClient jdbc) {
+    DoctorController(JdbcClient jdbc, ScheduleCache cache) {
         this.jdbc = jdbc;
+        this.cache = cache;
     }
 
     @GetMapping("/doctors")
@@ -66,12 +68,12 @@ class DoctorController {
     /** Future slots that nobody currently holds. */
     @GetMapping("/slots")
     List<Slot> free(@RequestParam String doctorId) {
-        return jdbc.sql("""
+        return cache.free(doctorId, () -> jdbc.sql("""
                         select s.* from slot s where s.doctor_id = ? and s.start_at > now()
                         and not s.closed and not exists (select 1 from appointment a where a.slot_id = s.id
                             and a.status in ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED'))
                         order by s.start_at""")
-                .param(doctorId).query(Slot.class).list();
+                .param(doctorId).query(Slot.class).list());
     }
 
     @PostMapping("/slots")
@@ -91,6 +93,7 @@ class DoctorController {
         var overlaps = jdbc.sql("select count(*) from slot where doctor_id = ? and start_at < ? and end_at > ?")
                 .params(doctorId, end, start).query(Long.class).single();
         if (overlaps > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Trùng ca đã có");
+        cache.changed(doctorId);
         try {
             return jdbc.sql("insert into slot(id, doctor_id, start_at, end_at) values (?, ?, ?, ?) returning *")
                     .params(UUID.randomUUID(), doctorId, start, end)
@@ -118,5 +121,6 @@ class DoctorController {
                 .param(id).query(Long.class).single();
         if (held > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ca đã có người đặt, hãy hủy lịch");
         jdbc.sql("update slot set closed = true where id = ?").param(id).update();
+        cache.changed(doctorId);
     }
 }

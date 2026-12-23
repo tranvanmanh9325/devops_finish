@@ -13,6 +13,12 @@ export const STATUS: Record<string, string> = {
   EXPIRED: 'Hết hạn',
   ISSUED: 'Chờ phát thuốc',
   DISPENSED: 'Đã phát thuốc',
+  DRAFT: 'Đơn nháp',
+  UNPAID: 'Chưa thanh toán',
+  PAID: 'Đã thanh toán',
+  FAILED: 'Thanh toán lỗi',
+  VOID: 'Đã hủy',
+  REFUNDED: 'Đã hoàn tiền',
 }
 
 export const Badge = ({ status }: { status: string }) => (

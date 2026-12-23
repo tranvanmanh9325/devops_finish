@@ -18,10 +18,18 @@ export function Reception() {
               action.run(`/api/emr/appointments/${a.id}/vitals`, 'PUT', v, 'Đã lưu sinh hiệu')}>
               <Field label="Mạch, huyết áp, nhiệt độ…" name="data" required />
             </Form>
-            <Form submit="Lưu BHYT" busy={action.busy} onSubmit={(v) =>
+            <Form submit="Lưu bảo hiểm" busy={action.busy} onSubmit={(v) =>
               action.run(`/api/billing/insurance/${a.patientId}`, 'PUT',
-                { cardNumber: v.cardNumber, percent: Number(v.percent) }, 'Đã lưu BHYT, áp dụng cho lịch đặt sau')}>
-              <Field label="Số thẻ BHYT" name="cardNumber" required />
+                { type: v.type, cardNumber: v.cardNumber, percent: Number(v.percent) },
+                'Đã lưu bảo hiểm, áp dụng cho hóa đơn chưa thanh toán và lịch đặt sau')}>
+              <label className="field">
+                <span>Loại bảo hiểm</span>
+                <select name="type">
+                  <option value="BHYT">BHYT</option>
+                  <option value="BHTN">BHTN</option>
+                </select>
+              </label>
+              <Field label="Số thẻ" name="cardNumber" required />
               <Field label="Tỷ lệ chi trả (%)" name="percent" type="number" min={0} max={100} required />
             </Form>
           </li>
@@ -48,7 +56,13 @@ export function Dispensing() {
 export function Admin() {
   const drugs = useLoad<Drug[]>('/api/pharmacy/drugs', 10000)
   const doctors = useLoad<Doctor[]>('/api/appointments/doctors')
-  const log = useLoad<LogEntry[]>('/api/emr/audit')
+  const records = useLoad<LogEntry[]>('/api/emr/audit')
+  const prescriptions = useLoad<LogEntry[]>('/api/pharmacy/audit')
+  // Each service keeps its own log: shown together, newest first.
+  const entries = [
+    ...(records.data ?? []).map((e) => ({ ...e, key: `emr-${e.id}` })),
+    ...(prescriptions.data ?? []).map((e) => ({ ...e, key: `pharmacy-${e.id}` })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   const action = useAction()
   const save = async (path: string, method: string, body: unknown) => {
     const ok = await action.run(path, method, body, 'Đã lưu')
@@ -91,14 +105,14 @@ export function Admin() {
           ))}
         </ul>
       </Card>
-      <Card title="Nhật ký truy cập bệnh án">
-        <Messages error={log.error} />
+      <Card title="Nhật ký truy cập bệnh án và đơn thuốc">
+        <Messages error={records.error ?? prescriptions.error} />
         <div className="table">
           <table>
             <thead><tr><th>Lúc</th><th>Người</th><th>Hồ sơ</th><th>Hành động</th><th>Kết quả</th><th>IP</th></tr></thead>
             <tbody>
-              {log.data?.map((e) => (
-                <tr key={e.id}>
+              {entries.map((e) => (
+                <tr key={e.key}>
                   <td>{when(e.at)}</td><td>{e.actorRoles} {e.actor.slice(0, 8)}</td><td>{e.patientId.slice(0, 8)}</td>
                   <td>{e.action}</td><td>{e.allowed ? 'Cho phép' : 'Từ chối'}</td><td>{e.ip}</td>
                 </tr>

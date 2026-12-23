@@ -1,7 +1,7 @@
 import { CalendarCheck, CalendarDays, Clock, Video } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import type { Appointment, Chart, Drug, Profile, Slot } from '../api/types'
+import type { Appointment, Chart, Drug, Prescription, Profile, Slot } from '../api/types'
 import { useAction, useLoad } from '../lib/hooks'
 import { Badge, Card, DateBlock, Empty, Field, Form, Messages, Stat, time, when } from '../lib/ui'
 import { VideoCall } from '../video/VideoCall'
@@ -72,7 +72,7 @@ export function Schedule({ userId }: { userId: string }) {
         <Form submit="Thêm ca" busy={slot.busy} onSubmit={(v) => slot.run('/api/appointments/slots', 'POST',
           { startAt: new Date(v.startAt).toISOString(), minutes: Number(v.minutes) }, 'Đã thêm ca')}>
           <Field label="Bắt đầu" name="startAt" type="datetime-local" required />
-          <Field label="Số phút" name="minutes" type="number" min={5} max={240} defaultValue={20} required />
+          <Field label="Số phút" name="minutes" type="number" min={5} max={240} defaultValue={15} required />
         </Form>
         <ul className="rows">
           {free.data?.map((s) => (
@@ -115,6 +115,8 @@ function Consultation({ appointment, onCompleted }: { appointment: Appointment; 
   const profile = useLoad<Profile>(base)
   const chart = useLoad<Chart>(`${base}/records`)
   const drugs = useLoad<Drug[]>('/api/pharmacy/drugs')
+  const written = useLoad<Prescription[]>('/api/pharmacy/prescriptions/mine')
+  const drafted = written.data?.some((p) => p.appointmentId === appointment.id && p.status === 'DRAFT')
   const record = useAction()
   const prescription = useAction()
   const finish = useAction()
@@ -125,7 +127,10 @@ function Consultation({ appointment, onCompleted }: { appointment: Appointment; 
       appointmentId: appointment.id,
       items: items.map(({ drugId, quantity, dosage }) => ({ drugId, quantity, dosage })),
     }, 'Đã gửi đơn thuốc')
-    if (ok) setItems([])
+    if (ok) {
+      setItems([])
+      written.reload()
+    }
   }
 
   return (
@@ -149,6 +154,7 @@ function Consultation({ appointment, onCompleted }: { appointment: Appointment; 
       </Card>
       <Card title="Kê đơn">
         <Messages error={prescription.error ?? drugs.error} done={prescription.done} />
+        {drafted && <p className="muted">Đơn nháp đã được tạo từ lịch hẹn: thêm thuốc rồi gửi.</p>}
         <Form submit="Thêm vào đơn" onSubmit={(v) => {
           const drug = drugs.data?.find((d) => d.id === v.drugId)
           if (!drug || items.some((i) => i.drugId === drug.id)) return
