@@ -52,5 +52,5 @@ $dc up -d --wait --wait-timeout 900
 
 # The first certificate used port 80 itself; renewals go through the running nginx.
 sudo certbot reconfigure --cert-name "$domain" --webroot -w "$PWD/acme" --deploy-hook /usr/local/bin/telehealth-certs
-( crontab -l 2>/dev/null | grep -v infra/backup.sh; echo "0 2 * * * $PWD/infra/backup.sh >/dev/null" ) | crontab -
+{ crontab -l 2>/dev/null | grep -v infra/backup.sh || true; echo "0 2 * * * $PWD/infra/backup.sh >/dev/null"; } | crontab -
 echo "Ready: https://$domain"
