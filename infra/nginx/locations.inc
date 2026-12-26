@@ -49,6 +49,8 @@
     location / {
         root /usr/share/nginx/html;
         try_files $uri /index.html;
+        # Repeated here: a location with its own add_header drops the server's. Browsers ignore it over HTTP.
+        add_header Strict-Transport-Security "max-age=31536000" always;
         add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy no-referrer always;
