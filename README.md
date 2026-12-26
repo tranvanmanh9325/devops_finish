@@ -14,7 +14,7 @@ bash infra/make-env.sh --demo     # tạo .env với mật khẩu ngẫu nhiên 
 docker compose --env-file .env -f infra/compose.yml up -d --build --wait
 ```
 
-Mở http://localhost. Tài khoản `patient1`, `doctor1`, `nurse1`, `admin1`, mật khẩu là `SEED_USER_PASSWORD` trong `.env`.
+Mở http://localhost. Tài khoản `patient1`, `patient2`, `doctor1`, `nurse1`, `admin1`, mật khẩu là `SEED_USER_PASSWORD` trong `.env`.
 
 ## Kịch bản demo
 
@@ -36,7 +36,7 @@ Thêm `?relay=1` vào địa chỉ phòng khám (cả hai bên) để ép video 
 
 | Muốn chứng minh | Cách làm |
 |---|---|
-| Không trùng lịch | `bash infra/demo-double-booking.sh` |
+| Không trùng lịch | `patient1` và `patient2` cùng bấm đặt một ca trên hai trình duyệt, hoặc `bash infra/demo-double-booking.sh` (máy local) |
 | Tự nhả ca khi quá hạn | đặt `APP_HOLD=1m` trong `.env`, chạy lại `up -d`, đặt ca rồi không trả tiền |
 | Bệnh án được mã hóa | `docker compose --env-file .env -f infra/compose.yml exec postgres psql -U postgres -d emr_db -c "select diagnosis from medical_record"` |
 | Toàn bộ luồng, video qua TURN | `cd frontend && npm ci && npx playwright install chromium && npx playwright test` |
@@ -74,6 +74,8 @@ Sự kiện thử lại hết lượt nằm trong hàng đợi `telehealth.dead`
 `bash infra/replay-dead.sh`.
 
 ## Deploy lên VPS
+
+Thêm tài khoản thử còn thiếu và đặt lại mật khẩu theo `SEED_USER_PASSWORD` (tối thiểu 12 ký tự): `infra/demo-users.sh`.
 
 Trên máy Ubuntu đã có Docker, Compose và Certbot, với tên miền trỏ về IP của máy:
 
