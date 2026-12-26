@@ -3,6 +3,13 @@
 # empty database) and sets all of them to SEED_USER_PASSWORD from .env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# --ask: type a new password first. It is written to .env only, never to the command line.
+if [ "${1:-}" = "--ask" ]; then
+  read -rsp "New password for the demo accounts (8+ characters): " new; echo
+  [[ "$new" =~ ^[A-Za-z0-9@%_+=.,:-]{8,}$ ]] || { echo "Use 8+ letters, digits or @%_+=.,:-" >&2; exit 1; }
+  # .env is a link to .env.production on the server: edit the file, keep the link.
+  sed -i --follow-symlinks "s/^SEED_USER_PASSWORD=.*/SEED_USER_PASSWORD=$new/" .env
+fi
 set -a; . ./.env; set +a
 
 docker compose --env-file .env -f infra/compose.yml exec -T -e DEMO_PASSWORD="$SEED_USER_PASSWORD" keycloak sh -s <<'IN'

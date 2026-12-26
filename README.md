@@ -75,7 +75,7 @@ Sự kiện thử lại hết lượt nằm trong hàng đợi `telehealth.dead`
 
 ## Deploy lên VPS
 
-Thêm tài khoản thử còn thiếu và đặt lại mật khẩu theo `SEED_USER_PASSWORD` (tối thiểu 12 ký tự): `infra/demo-users.sh`.
+Thêm tài khoản thử còn thiếu và đặt lại mật khẩu theo `SEED_USER_PASSWORD` (tối thiểu 8 ký tự): `infra/demo-users.sh`, thêm `--ask` để gõ mật khẩu mới.
 
 Trên máy Ubuntu đã có Docker, Compose và Certbot, với tên miền trỏ về IP của máy:
 
