@@ -1,0 +1,37 @@
+# The public server: HTTPS on nginx, coturn reachable from the internet. Used on top of compose.yml:
+#   docker compose --env-file .env.production -f infra/compose.yml -f infra/compose.prod.yml up -d
+services:
+  coturn:
+    # Host networking: the relay range is too wide to publish port by port.
+    network_mode: host
+    networks: !reset []
+    ports: !reset []
+    command:
+      - >-
+        exec turnserver -n --log-file=stdout --no-cli --fingerprint --realm=telehealth
+        --use-auth-secret --static-auth-secret="$$TURN_SECRET"
+        --listening-ip=${PRIVATE_IP:?} --relay-ip=${PRIVATE_IP} --external-ip=${PUBLIC_IP:?}/${PRIVATE_IP}
+        --tls-listening-port=5349 --cert=/certs/fullchain.pem --pkey=/certs/privkey.pem
+        --min-port=49152 --max-port=65535
+        --no-multicast-peers
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255
+        --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255
+        --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255
+        --allowed-peer-ip=${PRIVATE_IP}
+    volumes:
+      - ../certs:/certs:ro
+
+  nginx:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    volumes: !override
+      - ./nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/locations.inc:/etc/nginx/locations.inc:ro
+      - ../certs:/etc/nginx/certs:ro
+      - ../acme:/var/www/acme:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]

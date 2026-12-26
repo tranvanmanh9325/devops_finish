@@ -73,7 +73,17 @@ bash infra/restore.sh <file> --replace        # GHI ĐÈ database đang chạy
 Sự kiện thử lại hết lượt nằm trong hàng đợi `telehealth.dead` (cảnh báo `DeadLetters`). Sửa nguyên nhân rồi chạy
 `bash infra/replay-dead.sh`.
 
-## Chưa làm
+## Deploy lên VPS
 
-HTTPS và deploy lên VPS. Khi đó Coturn cần `network_mode: host` và `external-ip`, `TURN_URLS` trỏ tên miền,
-`SEED_USERS_ENABLED` và `SMOKE_CLIENT_ENABLED` phải là `false`.
+Trên máy Ubuntu đã có Docker, Compose và Certbot, với tên miền trỏ về IP của máy:
+
+```bash
+infra/deploy.sh ten.mien.cua.ban
+```
+
+Script tạo `.env.production`, xin chứng chỉ Let's Encrypt (tức là chấp nhận điều khoản của họ), mở UFW, build,
+chạy với `infra/compose.prod.yml` (HTTPS, Coturn trên mạng host), đặt lịch gia hạn chứng chỉ và sao lưu hằng ngày.
+Firewall của nhà cung cấp cần mở: 22, 80, 443, 3478 (TCP/UDP), 5349 (TCP), 49152-65535 (UDP).
+
+Bản trên VPS bật tài khoản thử. Mật khẩu là `SEED_USER_PASSWORD` trong `.env.production`. Grafana chỉ mở trên máy chủ,
+xem qua SSH: `ssh -L 3000:127.0.0.1:3000 ubuntu@<IP>`.
