@@ -101,6 +101,24 @@
       ]
     },
     {
+      "username": "patient2",
+      "enabled": "${SEED_USERS_ENABLED}",
+      "emailVerified": true,
+      "email": "patient2@example.test",
+      "firstName": "Patient",
+      "lastName": "Hai",
+      "realmRoles": [
+        "PATIENT"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "doctor1",
       "enabled": "${SEED_USERS_ENABLED}",
       "emailVerified": true,
@@ -159,5 +177,5 @@
   "failureFactor": 5,
   "waitIncrementSeconds": 60,
   "maxFailureWaitSeconds": 900,
-  "passwordPolicy": "length(12)"
+  "passwordPolicy": "length(8)"
 }

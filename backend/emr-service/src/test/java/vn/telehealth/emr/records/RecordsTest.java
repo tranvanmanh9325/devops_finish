@@ -90,6 +90,37 @@ class RecordsTest {
     }
 
     @Test
+    void personalDetailsAreEncryptedInTheDatabaseAndReadableThroughTheApi() throws Exception {
+        send(put("/api/emr/patients/p-pii"), as("p-pii", "PATIENT"),
+                "{\"fullName\":\"Trần Thị B\",\"dateOfBirth\":\"1990-05-17\",\"phone\":\"0912345678\"}");
+
+        var stored = jdbc.sql("select full_name, date_of_birth::text as born, phone from patient_profile "
+                + "where patient_id = 'p-pii'").query().singleRow();
+        assertThat(stored.values()).allSatisfy(v -> assertThat((String) v).startsWith("v1:"));
+
+        assertThat(text(send(get("/api/emr/patients/p-pii"), as("p-pii", "PATIENT"), null)))
+                .contains("Trần Thị B", "1990-05-17", "0912345678");
+    }
+
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test
+    void profilesStoredBeforeEncryptionAreEncryptedAtStartup() throws Exception {
+        jdbc.sql("insert into patient_profile(patient_id, full_name, date_of_birth, phone) "
+                + "values ('p-old', 'Lê Văn C', '1985-01-02', null)").update();
+
+        context.getBean("encryptStoredProfiles", org.springframework.boot.ApplicationRunner.class).run(null);
+
+        var stored = jdbc.sql("select full_name, date_of_birth, phone from patient_profile where patient_id = 'p-old'")
+                .query().singleRow();
+        assertThat((String) stored.get("full_name")).startsWith("v1:");
+        assertThat((String) stored.get("date_of_birth")).startsWith("v1:");
+        assertThat(stored.get("phone")).isNull();
+        assertThat(text(send(get("/api/emr/patients/p-old"), as("p-old", "PATIENT"), null)))
+                .contains("Lê Văn C", "1985-01-02");
+    }
+
+    @Test
     void onlyThePatientAndTheirDoctorReadRecords() throws Exception {
         writeRecord(confirmed("p-own", "d-own"), "d-own");
         assertThat(code(send(get("/api/emr/patients/p-own/records"), as("d-own", "DOCTOR"), null))).isEqualTo(200);
